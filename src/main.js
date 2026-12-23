@@ -33,6 +33,7 @@ const hudGear = document.getElementById('hud-gear');
 const hudWrongWay = document.getElementById('hud-wrongway');
 const barGas = document.getElementById('bar-gas');
 const barBrake = document.getElementById('bar-brake');
+const barSteer = document.getElementById('bar-steer');
 
 const btnMenuCam = document.getElementById('btn-menu-cam');
 const btnMenuGfx = document.getElementById('btn-menu-gfx');
@@ -41,6 +42,8 @@ const pauseGfxLabel = document.getElementById('pause-gfx-label');
 const pauseAudioLabel = document.getElementById('pause-audio-label');
 const steerSensSlider = document.getElementById('steer-sens-slider');
 const steerSensValue = document.getElementById('steer-sens-value');
+const btnSizeSlider = document.getElementById('btn-size-slider');
+const btnSizeValue = document.getElementById('btn-size-value');
 
 // State
 const urlParams = new URLSearchParams(window.location.search);
@@ -50,12 +53,27 @@ let cameraMode = CAMERA_MODES.includes(urlParams.get('cam')) ? urlParams.get('ca
 let steerSensitivity = (() => {
   try {
     const saved = parseFloat(localStorage.getItem('lumiere_steer_sens'));
-    if (Number.isFinite(saved) && saved >= 0.6 && saved <= 1.8) return saved;
+    if (Number.isFinite(saved) && saved >= 0.6 && saved <= 2.0) return saved;
   } catch {}
-  return 1.0;
+  return 1.1;
 })();
 if (steerSensSlider) steerSensSlider.value = String(steerSensitivity);
 if (steerSensValue) steerSensValue.textContent = `${steerSensitivity.toFixed(1)}×`;
+
+let buttonScale = (() => {
+  try {
+    const saved = parseFloat(localStorage.getItem('lumiere_btn_size'));
+    if (Number.isFinite(saved) && saved >= 0.75 && saved <= 1.35) return saved;
+  } catch {}
+  return 1.0;
+})();
+function applyButtonScale(scale) {
+  buttonScale = Math.max(0.75, Math.min(1.35, Number(scale) || 1.0));
+  document.documentElement.style.setProperty('--btn-scale', String(buttonScale));
+  if (btnSizeSlider) btnSizeSlider.value = String(buttonScale);
+  if (btnSizeValue) btnSizeValue.textContent = `${Math.round(buttonScale * 100)}%`;
+}
+applyButtonScale(buttonScale);
 let raceTime = 0;
 let countdownTimer = 0;
 let menuOrbitAngle = 0.55;
@@ -178,17 +196,20 @@ async function buildWorld() {
   }, 180);
 }
 
-// --- Input handling (Android WebView bulletproof Multi-Touch + Pointer + Keyboard) ---
+// --- Input handling (Authoritative e.touches Multi-Touch + Zero-Gap Zones + Pointer + Keyboard) ---
 const keys = new Set();
 const touch = { left: false, right: false, gas: false, brake: false };
+const screenTouchState = { left: false, right: false, gas: false, brake: false };
 const TOUCH_BUTTONS = [
   { id: 'btn-steer-left', field: 'left' },
   { id: 'btn-steer-right', field: 'right' },
   { id: 'btn-gas', field: 'gas' },
   { id: 'btn-brake', field: 'brake' },
 ];
-const btnActiveIds = new Map(); // id -> Set of active finger/pointer keys ('t:<id>' or 'p:<id>')
+const btnActiveIds = new Map(); // id -> Set of non-native keys ('p:<id>' mouse, 'ps:<id>' synthetic)
 const btnEls = new Map();
+const nonControlTouchIds = new Set(); // touches that began on CAM / Pause / modals
+const touchStats = { events: 0, maxSimultaneous: 0, dropped: 0 };
 
 function setBtnVisual(id, pressed) {
   const el = btnEls.get(id) || document.getElementById(id);
@@ -197,35 +218,128 @@ function setBtnVisual(id, pressed) {
 
 function syncButtonStates() {
   for (const { id, field } of TOUCH_BUTTONS) {
-    const active = (btnActiveIds.get(id)?.size || 0) > 0;
+    const active = screenTouchState[field] || (btnActiveIds.get(id)?.size || 0) > 0;
     touch[field] = active;
     setBtnVisual(id, active);
   }
 }
 
 function clearAllTouches() {
+  screenTouchState.left = false;
+  screenTouchState.right = false;
+  screenTouchState.gas = false;
+  screenTouchState.brake = false;
+  nonControlTouchIds.clear();
   for (const set of btnActiveIds.values()) set.clear();
   syncButtonStates();
 }
 
-// Hit-test a touch point against our 4 enlarged buttons (with generous 10px thumb forgiveness halo!)
-function hitTestTouchButton(clientX, clientY) {
-  const pad = 10;
-  for (const { id } of TOUCH_BUTTONS) {
-    const el = btnEls.get(id);
-    if (!el) continue;
-    const r = el.getBoundingClientRect();
-    if (
-      r.width > 0 &&
-      clientX >= r.left - pad &&
-      clientX <= r.right + pad &&
-      clientY >= r.top - pad &&
-      clientY <= r.bottom + pad
-    ) {
-      return id;
+// Classify a finger coordinate against generous corner zones with ZERO dead-zone gap!
+// Left zone: entire bottom-left quadrant covering LEFT & RIGHT split cleanly at their midpoint.
+// Right zone: entire bottom-right quadrant covering BRAKE & GAS split cleanly at their midpoint.
+function classifyTouchPoint(x, y) {
+  const lEl = btnEls.get('btn-steer-left');
+  const rEl = btnEls.get('btn-steer-right');
+  const bEl = btnEls.get('btn-brake');
+  const gEl = btnEls.get('btn-gas');
+  if (!lEl || !rEl || !bEl || !gEl) return null;
+
+  const lRect = lEl.getBoundingClientRect();
+  const rRect = rEl.getBoundingClientRect();
+  const bRect = bEl.getBoundingClientRect();
+  const gRect = gEl.getBoundingClientRect();
+  if (lRect.width === 0 || gRect.width === 0) return null;
+
+  const zonePadTop = 34;
+  const zonePadSide = 28;
+  const vw = window.innerWidth;
+  const vh = window.innerHeight;
+
+  // Left steering cluster zone (reaches all the way to left & bottom edges!)
+  const leftTop = Math.min(lRect.top, rRect.top) - zonePadTop;
+  const leftMaxX = rRect.right + zonePadSide;
+  if (x >= 0 && x <= leftMaxX && y >= leftTop && y <= vh) {
+    const midX = (lRect.right + rRect.left) * 0.5;
+    return x <= midX ? 'left' : 'right';
+  }
+
+  // Right pedals cluster zone (reaches all the way to right & bottom edges!)
+  const rightTop = Math.min(bRect.top, gRect.top) - zonePadTop;
+  const rightMinX = bRect.left - zonePadSide;
+  if (x >= rightMinX && x <= vw && y >= rightTop && y <= vh) {
+    const midX = (bRect.right + gRect.left) * 0.5;
+    return x <= midX ? 'brake' : 'gas';
+  }
+
+  return null;
+}
+
+function isNonControlTarget(target) {
+  if (!target || !target.closest) return false;
+  return Boolean(target.closest('.hud-btn, .modal-card, #menu-overlay, #credits-overlay, input, a'));
+}
+
+// Rebuild live touch state from the authoritative e.touches list on every touch event.
+// Mathematically prevents stuck OR dropped fingers during 2/3-finger combos and thumb slides!
+function applyTouchSnapshot(e) {
+  if (mode !== 'racing' && mode !== 'countdown') return;
+  touchStats.events += 1;
+
+  // Track fingers that started on top HUD buttons / modals so they never steer/gas
+  if (e.type === 'touchstart') {
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      const t = e.changedTouches[i];
+      if (isNonControlTarget(t.target)) {
+        nonControlTouchIds.add(t.identifier);
+      } else {
+        nonControlTouchIds.delete(t.identifier);
+      }
     }
   }
-  return null;
+
+  let controlTouches = 0;
+  let matchedTouches = 0;
+  const next = { left: false, right: false, gas: false, brake: false };
+  for (let i = 0; i < e.touches.length; i++) {
+    const t = e.touches[i];
+    if (nonControlTouchIds.has(t.identifier)) continue;
+    // Also skip if a finger started inside our buttons (prevent default to stop scroll/zoom)
+    const field = classifyTouchPoint(t.clientX, t.clientY);
+    if (field) {
+      next[field] = true;
+      matchedTouches += 1;
+      controlTouches += 1;
+    } else if (t.target && t.target.closest && t.target.closest('.touch-btn')) {
+      controlTouches += 1;
+      // Fallback: finger originated on button element directly (never drop!)
+      const btn = t.target.closest('.touch-btn');
+      if (btn.id === 'btn-steer-left') { next.left = true; matchedTouches += 1; }
+      else if (btn.id === 'btn-steer-right') { next.right = true; matchedTouches += 1; }
+      else if (btn.id === 'btn-brake') { next.brake = true; matchedTouches += 1; }
+      else if (btn.id === 'btn-gas') { next.gas = true; matchedTouches += 1; }
+    }
+  }
+
+  if (matchedTouches > touchStats.maxSimultaneous) touchStats.maxSimultaneous = matchedTouches;
+  if (matchedTouches < controlTouches) touchStats.dropped += (controlTouches - matchedTouches);
+
+  if (e.type === 'touchend' || e.type === 'touchcancel') {
+    for (let i = 0; i < e.changedTouches.length; i++) {
+      nonControlTouchIds.delete(e.changedTouches[i].identifier);
+    }
+  }
+
+  // Only suppress browser default gestures when touching game controls / canvas during race
+  if ((controlTouches > 0 || !isNonControlTarget(e.target)) && e.cancelable) {
+    e.preventDefault();
+  }
+
+  screenTouchState.left = next.left;
+  screenTouchState.right = next.right;
+  screenTouchState.gas = next.gas;
+  screenTouchState.brake = next.brake;
+  if (next.left || next.right || next.gas || next.brake) audio.unlock();
+  syncButtonStates();
 }
 
 for (const { id } of TOUCH_BUTTONS) {
@@ -234,117 +348,34 @@ for (const { id } of TOUCH_BUTTONS) {
   btnEls.set(id, el);
   btnActiveIds.set(id, new Set());
 
-  // Pointer Events (desktop mouse + WebView pointer dispatch; NO pointerleave release!)
+  // Desktop mouse + synthetic PointerEvent('touch') support (never releases on pointerleave!)
   el.addEventListener('pointerdown', (e) => {
-    if (e.pointerType === 'touch') return; // handled deterministically by TouchEvent below
+    if (e.pointerType === 'touch' && e.isTrusted) return; // handled by authoritative TouchEvent snapshot
     e.preventDefault();
     audio.unlock();
-    btnActiveIds.get(id).add(`p:${e.pointerId}`);
-    try { el.setPointerCapture(e.pointerId); } catch {}
+    const prefix = e.pointerType === 'touch' ? 'ps' : 'p';
+    btnActiveIds.get(id).add(`${prefix}:${e.pointerId}`);
+    if (e.pointerType !== 'touch') {
+      try { el.setPointerCapture(e.pointerId); } catch {}
+    }
     syncButtonStates();
   });
   const releasePointer = (e) => {
-    if (e.pointerType === 'touch') return;
-    e.preventDefault();
-    btnActiveIds.get(id).delete(`p:${e.pointerId}`);
+    if (e.pointerType === 'touch' && e.isTrusted) return;
+    const prefix = e.pointerType === 'touch' ? 'ps' : 'p';
+    btnActiveIds.get(id).delete(`${prefix}:${e.pointerId}`);
     syncButtonStates();
   };
   el.addEventListener('pointerup', releasePointer);
   el.addEventListener('pointercancel', releasePointer);
-
-  // Direct TouchEvent listener on each button (prevents Android WebView drop on rapid taps!)
-  el.addEventListener(
-    'touchstart',
-    (e) => {
-      e.preventDefault();
-      audio.unlock();
-      for (let i = 0; i < e.changedTouches.length; i++) {
-        const t = e.changedTouches[i];
-        btnActiveIds.get(id).add(`t:${t.identifier}`);
-      }
-      syncButtonStates();
-    },
-    { passive: false }
-  );
-  el.addEventListener(
-    'touchmove',
-    (e) => {
-      e.preventDefault();
-      // Allow smooth sliding between LEFT <-> RIGHT or BRAKE <-> GAS with one thumb
-      for (let i = 0; i < e.changedTouches.length; i++) {
-        const t = e.changedTouches[i];
-        const key = `t:${t.identifier}`;
-        const hit = hitTestTouchButton(t.clientX, t.clientY);
-        if (hit) {
-          for (const { id: otherId } of TOUCH_BUTTONS) {
-            if (otherId === hit) btnActiveIds.get(otherId).add(key);
-            else btnActiveIds.get(otherId).delete(key);
-          }
-        }
-      }
-      syncButtonStates();
-    },
-    { passive: false }
-  );
-  const releaseTouch = (e) => {
-    e.preventDefault();
-    for (let i = 0; i < e.changedTouches.length; i++) {
-      const t = e.changedTouches[i];
-      const key = `t:${t.identifier}`;
-      for (const set of btnActiveIds.values()) set.delete(key);
-    }
-    syncButtonStates();
-  };
-  el.addEventListener('touchend', releaseTouch, { passive: false });
-  el.addEventListener('touchcancel', releaseTouch, { passive: false });
   el.addEventListener('contextmenu', (e) => e.preventDefault());
 }
 
-// Window-level safety net for orphaned touch identifiers (WebView gesture interruptions)
-window.addEventListener(
-  'touchend',
-  (e) => {
-    for (let i = 0; i < e.changedTouches.length; i++) {
-      const key = `t:${e.changedTouches[i].identifier}`;
-      for (const set of btnActiveIds.values()) set.delete(key);
-    }
-    syncButtonStates();
-  },
-  { passive: true }
-);
-window.addEventListener(
-  'touchcancel',
-  (e) => {
-    for (let i = 0; i < e.changedTouches.length; i++) {
-      const key = `t:${e.changedTouches[i].identifier}`;
-      for (const set of btnActiveIds.values()) set.delete(key);
-    }
-    syncButtonStates();
-  },
-  { passive: true }
-);
-
-// Also keep synthetic PointerEvent('touch') support working cleanly for automated checks
-for (const { id } of TOUCH_BUTTONS) {
-  const el = btnEls.get(id);
-  if (!el) continue;
-  el.addEventListener('pointerdown', (e) => {
-    if (e.pointerType !== 'touch' || e.isTrusted) return;
-    e.preventDefault();
-    btnActiveIds.get(id).add(`ps:${e.pointerId}`);
-    syncButtonStates();
-  });
-  el.addEventListener('pointerup', (e) => {
-    if (e.pointerType !== 'touch' || e.isTrusted) return;
-    btnActiveIds.get(id).delete(`ps:${e.pointerId}`);
-    syncButtonStates();
-  });
-  el.addEventListener('pointercancel', (e) => {
-    if (e.pointerType !== 'touch' || e.isTrusted) return;
-    btnActiveIds.get(id).delete(`ps:${e.pointerId}`);
-    syncButtonStates();
-  });
+// Capture-phase window listeners guarantee Android WebView never swallows a second/third finger
+for (const evt of ['touchstart', 'touchmove', 'touchend', 'touchcancel']) {
+  document.addEventListener(evt, applyTouchSnapshot, { capture: true, passive: false });
 }
+document.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
 
 window.addEventListener('keydown', (e) => {
   if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) {
@@ -540,9 +571,17 @@ document.getElementById('btn-finish-menu').addEventListener('click', returnToMen
 
 if (steerSensSlider) {
   steerSensSlider.addEventListener('input', () => {
-    steerSensitivity = parseFloat(steerSensSlider.value) || 1.0;
+    steerSensitivity = Math.max(0.6, Math.min(2.0, parseFloat(steerSensSlider.value) || 1.1));
     if (steerSensValue) steerSensValue.textContent = `${steerSensitivity.toFixed(1)}×`;
     try { localStorage.setItem('lumiere_steer_sens', String(steerSensitivity)); } catch {}
+  });
+}
+
+if (btnSizeSlider) {
+  btnSizeSlider.addEventListener('input', () => {
+    const val = parseFloat(btnSizeSlider.value) || 1.0;
+    applyButtonScale(val);
+    try { localStorage.setItem('lumiere_btn_size', String(buttonScale)); } catch {}
   });
 }
 
@@ -665,6 +704,11 @@ function updateHUD(now) {
   hudGear.textContent = speedToGear(p.speed);
   barGas.style.height = `${Math.round(p.throttle * 100)}%`;
   barBrake.style.height = `${Math.round(p.brake * 100)}%`;
+  if (barSteer) {
+    const pct = Math.min(50, Math.abs(p.steer) * 50);
+    barSteer.style.width = `${pct.toFixed(1)}%`;
+    barSteer.style.left = p.steer < 0 ? `${(50 - pct).toFixed(1)}%` : '50%';
+  }
   hudWrongWay.classList.toggle('hidden', !p.wrongWay);
 
   if (now - lastHudUpdate > 90) {
@@ -777,6 +821,55 @@ function tick(now) {
 window.__LUMIERE__ = {
   getMode: () => mode,
   getTouchState: () => ({ ...touch }),
+  getTouchStats: () => ({ ...touchStats }),
+  getButtonScale: () => buttonScale,
+  setButtonScale: (s) => applyButtonScale(s),
+  getSteerDebug: () => {
+    if (!playerEntry) return null;
+    const s = playerEntry.state;
+    return {
+      steer: +s.steer.toFixed(3),
+      steerTarget: +s.steerTarget.toFixed(3),
+      steerLockDeg: +(s.currentSteerLock * 180 / Math.PI).toFixed(2),
+      frontWheelYawDeg: +(playerEntry.rig.wheelSteerPivots[0].rotation.y * 180 / Math.PI).toFixed(2),
+      steeringWheelRotDeg: +(playerEntry.rig.steeringWheelPivot.rotation.z * 180 / Math.PI).toFixed(2),
+      yawRateDegS: +((s.yawRate || 0) * 180 / Math.PI).toFixed(2),
+      speedKmh: +(s.speed * 3.6).toFixed(1),
+      lateral: +s.lateralOffset.toFixed(2),
+      lap: s.lap,
+      progress: +s.progress.toFixed(4),
+      surface: s.surface,
+    };
+  },
+  getNavGuide: () => {
+    if (!playerEntry || !track) return null;
+    const p = playerEntry.state;
+    const samples = track.samples;
+    const n = samples.length;
+    const look = Math.min(28, Math.max(8, Math.round(6 + Math.abs(p.speed) * 0.28)));
+    const target = samples[(p.trackIdx + look) % n];
+    const far = samples[(p.trackIdx + Math.round(look * 1.9)) % n];
+    const dx = target.pos.x - p.x;
+    const dz = target.pos.z - p.z;
+    const { fx, fz, lx, lz } = getCarVectors(p.yaw);
+    const localLeft = dx * lx + dz * lz;
+    const localFwd = dx * fx + dz * fz;
+    const angleErr = Math.atan2(localLeft, Math.max(1, localFwd));
+    const maxCurv = Math.max(Math.abs(samples[(p.trackIdx + 6) % n].curvature), Math.abs(far.curvature));
+    const targetSpeed = Math.min(82, Math.sqrt(30 / Math.max(0.0025, maxCurv)));
+    return {
+      angleErr: +angleErr.toFixed(4),
+      speed: +p.speed.toFixed(2),
+      targetSpeed: +targetSpeed.toFixed(2),
+      lap: p.lap,
+      lateral: +p.lateralOffset.toFixed(2),
+      surface: p.surface,
+      progress: +p.progress.toFixed(4),
+      maxSteerLockDeg: +(p.currentSteerLock * 180 / Math.PI).toFixed(2),
+      yawRateDegS: +((p.yawRate || 0) * 180 / Math.PI).toFixed(2),
+      steer: +p.steer.toFixed(3),
+    };
+  },
   getFps: () => displayFps,
   getRenderStats: () => ({
     calls: renderer.info.render.calls,

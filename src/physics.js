@@ -109,14 +109,26 @@ export function getCarVectors(yaw) {
 
 // Fixed-timestep physics step — EXACT SAME function & CAR_SPEC for Player and AI!
 export function stepCarPhysics(state, input, dt, track, raceTime, raceActive, steerSensitivity = 1.0) {
-  // Fast, crisp, zero-lag steering ramp with smooth return-to-centre
+  // Zero-lag, zero-dead-zone steering ramp with smooth return-to-centre
   state.steerTarget = Math.max(-1, Math.min(1, input.steer));
-  const turningIn = Math.abs(state.steerTarget) > Math.abs(state.steer);
-  const steerSpeed = turningIn ? CAR_SPEC.steerRampIn : CAR_SPEC.steerRampReturn;
-  const maxStep = steerSpeed * dt;
   const diff = state.steerTarget - state.steer;
-  if (Math.abs(diff) <= maxStep) state.steer = state.steerTarget;
-  else state.steer += Math.sign(diff) * maxStep;
+  const crossingSign =
+    state.steerTarget !== 0 && state.steer !== 0 && Math.sign(state.steerTarget) !== Math.sign(state.steer);
+  const turningIn = Math.abs(state.steerTarget) > Math.abs(state.steer);
+
+  if (state.isPlayer && Math.abs(state.steerTarget) > 0.01 && Math.abs(state.steer) < 0.02) {
+    // Immediate bite on the first frame so there is zero dead zone
+    state.steer = Math.sign(state.steerTarget) * Math.min(Math.abs(state.steerTarget), CAR_SPEC.steerInitialBite);
+  } else {
+    const steerSpeed = crossingSign
+      ? CAR_SPEC.steerCrossRate
+      : turningIn
+      ? CAR_SPEC.steerRampIn
+      : CAR_SPEC.steerRampReturn;
+    const maxStep = steerSpeed * dt;
+    if (Math.abs(diff) <= maxStep) state.steer = state.steerTarget;
+    else state.steer += Math.sign(diff) * maxStep;
+  }
 
   // Responsive pedals
   state.throttle = raceActive ? Math.max(0, Math.min(1, input.throttle)) : 0;
@@ -190,12 +202,12 @@ export function stepCarPhysics(state, input, dt, track, raceTime, raceActive, st
   }
 
   // Speed-sensitive steering lock:
-  // sharp & agile at low/medium speed (32.1° @ 0 -> 24.2° @ 100 -> 21.0° @ 160),
-  // stable & non-twitchy at high speed (14.1° @ 315 km/h).
+  // agile & sharp at low/medium speed (35.5° @ 0 -> 28.0° @ 50 -> 24.6° @ 100 -> 21.8° @ 160),
+  // calm & non-twitchy at high speed (13.5° @ 315 km/h).
   const speedFrac = Math.min(1, Math.abs(newVFwd) / CAR_SPEC.maxSpeed);
-  const sens = state.isPlayer ? Math.max(0.5, Math.min(1.8, steerSensitivity)) : 1.0;
-  const baseLock = CAR_SPEC.maxSteerRad * (1.0 - 0.56 * Math.pow(speedFrac, 0.72));
-  const steerLock = Math.min(0.68, baseLock * sens);
+  const sens = state.isPlayer ? Math.max(0.6, Math.min(2.0, steerSensitivity)) : 1.0;
+  const baseLock = CAR_SPEC.maxSteerRad * (1.0 - 0.62 * Math.pow(speedFrac, 0.70));
+  const steerLock = Math.min(0.72, baseLock * sens);
   state.currentSteerLock = steerLock;
 
   // UNIFIED SIGN CONVENTION:

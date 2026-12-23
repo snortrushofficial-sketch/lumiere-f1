@@ -12,6 +12,7 @@
   --brake: #dc2626;
   --brake-active: #b91c1c;
   --radius: 14px;
+  --btn-scale: 1;
   --font-display: 'Barlow Condensed', system-ui, -apple-system, sans-serif;
   --font-ui: 'Inter', system-ui, -apple-system, sans-serif;
 }
@@ -27,6 +28,7 @@ html, body {
   width: 100%;
   height: 100%;
   overflow: hidden;
+  overscroll-behavior: none;
   background: var(--bg-sky);
   color: var(--ink);
   font-family: var(--font-ui);
@@ -469,12 +471,43 @@ html, body {
 .bar-gas { background: var(--gas); }
 .bar-brake { background: var(--brake); }
 
-/* Touch controls */
+.steer-meter {
+  position: relative;
+  width: 100%;
+  height: 5px;
+  margin-top: 4px;
+  border-radius: 99px;
+  background: rgba(15, 23, 42, 0.24);
+  overflow: hidden;
+}
+
+.steer-meter-center {
+  position: absolute;
+  left: 50%;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  margin-left: -1px;
+  background: rgba(255, 255, 255, 0.72);
+  z-index: 2;
+}
+
+.steer-meter-fill {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 0%;
+  background: #e62b2d;
+  border-radius: 99px;
+}
+
+/* Touch controls — zero backdrop-filter blur for zero Adreno GPU readback latency */
 .touch-controls {
   position: fixed;
-  left: max(14px, env(safe-area-inset-left));
-  right: max(14px, env(safe-area-inset-right));
-  bottom: max(14px, env(safe-area-inset-bottom));
+  left: max(12px, env(safe-area-inset-left));
+  right: max(12px, env(safe-area-inset-right));
+  bottom: max(12px, env(safe-area-inset-bottom));
   display: flex;
   justify-content: space-between;
   align-items: flex-end;
@@ -483,39 +516,41 @@ html, body {
 
 .touch-left, .touch-right {
   display: flex;
-  gap: 14px;
+  gap: calc(12px * var(--btn-scale));
   align-items: flex-end;
   pointer-events: auto;
+  touch-action: none;
 }
 
 .touch-btn {
   appearance: none;
-  border: 1.5px solid rgba(255, 255, 255, 0.35);
-  background: rgba(255, 255, 255, 0.42);
-  color: var(--ink);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
-  border-radius: 20px;
+  border: 2px solid rgba(255, 255, 255, 0.62);
+  background: rgba(248, 250, 252, 0.34);
+  color: #0f172a;
+  border-radius: calc(22px * var(--btn-scale));
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
   touch-action: none;
   -webkit-touch-callout: none;
-  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.14);
-  transition: transform 0.04s ease, background 0.05s ease;
+  user-select: none;
+  -webkit-user-select: none;
+  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.18);
+  will-change: transform;
 }
 
 .steer-btn {
-  width: clamp(82px, 12.5vw, 108px);
-  height: clamp(82px, 12.5vw, 108px);
+  width: calc(clamp(92px, 13.5vw, 118px) * var(--btn-scale));
+  height: calc(clamp(92px, 13.5vw, 118px) * var(--btn-scale));
 }
 
 .steer-btn.pressed {
-  transform: scale(0.95);
-  background: rgba(230, 43, 45, 0.86);
+  transform: scale(0.92);
+  background: rgba(230, 43, 45, 0.94);
   color: #ffffff;
-  border-color: rgba(255, 255, 255, 0.55);
+  border-color: #ffffff;
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.92), 0 0 22px rgba(230, 43, 45, 0.8);
 }
 
 .pedal-btn {
@@ -525,37 +560,41 @@ html, body {
 }
 
 .pedal-label {
-  font-size: clamp(0.84rem, 1.6vw, 1.05rem);
+  font-size: calc(clamp(0.92rem, 1.8vw, 1.16rem) * var(--btn-scale));
   pointer-events: none;
   padding: 0 6px;
 }
 
 .brake-btn {
-  width: clamp(82px, 11.8vw, 104px);
-  height: clamp(92px, 21vh, 132px);
-  background: rgba(255, 235, 235, 0.48);
-  color: var(--brake);
-  border-color: rgba(220, 38, 38, 0.45);
+  width: calc(clamp(90px, 12.8vw, 114px) * var(--btn-scale));
+  height: calc(clamp(104px, 23vh, 142px) * var(--btn-scale));
+  background: rgba(254, 226, 226, 0.36);
+  color: #dc2626;
+  border-color: rgba(239, 68, 68, 0.75);
 }
 
 .brake-btn.pressed {
-  transform: scale(0.95);
-  background: rgba(220, 38, 38, 0.9);
+  transform: scale(0.92);
+  background: rgba(220, 38, 38, 0.96);
   color: #ffffff;
+  border-color: #ffffff;
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.92), 0 0 22px rgba(220, 38, 38, 0.8);
 }
 
 .gas-btn {
-  width: clamp(88px, 12.6vw, 112px);
-  height: clamp(118px, 27vh, 168px);
-  background: rgba(228, 252, 236, 0.48);
-  color: var(--gas-active);
-  border-color: rgba(22, 163, 74, 0.48);
+  width: calc(clamp(96px, 13.8vw, 122px) * var(--btn-scale));
+  height: calc(clamp(132px, 30vh, 178px) * var(--btn-scale));
+  background: rgba(220, 252, 231, 0.36);
+  color: #15803d;
+  border-color: rgba(34, 197, 94, 0.78);
 }
 
 .gas-btn.pressed {
-  transform: scale(0.95);
-  background: rgba(22, 163, 74, 0.9);
+  transform: scale(0.92);
+  background: rgba(22, 163, 74, 0.96);
   color: #ffffff;
+  border-color: #ffffff;
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.92), 0 0 22px rgba(22, 163, 74, 0.8);
 }
 
 /* Modals */
@@ -719,8 +758,17 @@ html, body {
   .speed-card { padding: 5px 12px; gap: 8px; }
   .speed-value { font-size: 1.75rem; min-width: 48px; }
   .speed-gear { font-size: 1.45rem; }
-  .steer-btn { width: 82px; height: 82px; }
-  .brake-btn { width: 84px; height: 92px; }
-  .gas-btn { width: 88px; height: 118px; }
+  .steer-btn { width: calc(92px * var(--btn-scale)); height: calc(92px * var(--btn-scale)); }
+  .brake-btn { width: calc(92px * var(--btn-scale)); height: calc(106px * var(--btn-scale)); }
+  .gas-btn { width: calc(98px * var(--btn-scale)); height: calc(134px * var(--btn-scale)); }
   .menu-brand { font-size: 2.3rem; }
+  .modal-card { width: min(470px, 92vw); padding: 11px 16px; }
+  .modal-card h2 { font-size: 1.35rem; margin-bottom: 6px; }
+  .modal-stats { margin-bottom: 6px; }
+  .slider-row { margin-bottom: 6px; padding: 5px 10px; }
+  .slider-row input[type="range"] { height: 16px; }
+  .modal-buttons { gap: 5px; }
+  .modal-buttons .btn-primary { padding: 6px 14px; font-size: 1.02rem; }
+  .modal-buttons .btn-glass { padding: 5px 8px; font-size: 0.78rem; }
+  .key-hint { margin-top: 6px; font-size: 0.64rem; }
 }

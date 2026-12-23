@@ -108,16 +108,20 @@
           <div class="pedal-bar-track"><div id="bar-gas" class="pedal-bar-fill bar-gas"></div></div>
         </div>
       </div>
+      <div class="steer-meter" aria-hidden="true">
+        <div class="steer-meter-center"></div>
+        <div id="bar-steer" class="steer-meter-fill"></div>
+      </div>
     </div>
 
     <!-- Mandatory landscape touch controls -->
     <div class="touch-controls">
       <div class="touch-left">
         <button id="btn-steer-left" class="touch-btn steer-btn" type="button" aria-label="Steer Left">
-          <svg viewBox="0 0 24 24" width="38" height="38" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+          <svg viewBox="0 0 24 24" width="42" height="42" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
         </button>
         <button id="btn-steer-right" class="touch-btn steer-btn" type="button" aria-label="Steer Right">
-          <svg viewBox="0 0 24 24" width="38" height="38" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>
+          <svg viewBox="0 0 24 24" width="42" height="42" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>
         </button>
       </div>
 
@@ -144,9 +148,16 @@
       <div class="slider-row">
         <div class="slider-header">
           <label for="steer-sens-slider">Steering Sensitivity</label>
-          <span id="steer-sens-value">1.0&times;</span>
+          <span id="steer-sens-value">1.1&times;</span>
         </div>
-        <input id="steer-sens-slider" type="range" min="0.6" max="1.8" step="0.1" value="1.0" />
+        <input id="steer-sens-slider" type="range" min="0.6" max="2.0" step="0.1" value="1.1" />
+      </div>
+      <div class="slider-row">
+        <div class="slider-header">
+          <label for="btn-size-slider">Button Size</label>
+          <span id="btn-size-value">100%</span>
+        </div>
+        <input id="btn-size-slider" type="range" min="0.75" max="1.35" step="0.05" value="1.0" />
       </div>
       <div class="modal-buttons">
         <button id="btn-resume" class="btn btn-primary" type="button">RESUME</button>

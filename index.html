@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="description" content="LUMIERE — Phase 1 mobile F1 racing prototype built with Three.js." />
+  <meta name="theme-color" content="#7cb9ee" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <title>LUMIERE — F1 Phase 1</title>
+  <link rel="stylesheet" href="/src/style.css" />
+</head>
+<body>
+  <canvas id="game-canvas"></canvas>
+
+  <!-- Loading overlay -->
+  <div id="loading-overlay" class="overlay loading-overlay">
+    <div class="loading-card">
+      <h1 class="brand-title">LUMIERE</h1>
+      <p class="loading-sub">Loading Circuit du Soleil &amp; F1 car assets…</p>
+      <div class="loading-bar-track">
+        <div id="loading-bar-fill" class="loading-bar-fill"></div>
+      </div>
+      <div id="loading-status" class="loading-status">Initializing WebGL…</div>
+    </div>
+  </div>
+
+  <!-- Portrait orientation prompt (only shown on narrow portrait mobile screens) -->
+  <div id="rotate-overlay" class="rotate-overlay">
+    <div class="rotate-card">
+      <div class="rotate-icon">↻</div>
+      <h2>Rotate to Landscape</h2>
+      <p>LUMIERE is designed for horizontal two-thumb racing.</p>
+    </div>
+  </div>
+
+  <!-- Main Menu (minimal, sunlit live 3D car backdrop) -->
+  <div id="menu-overlay" class="menu-overlay hidden">
+    <div class="menu-header">
+      <h1 class="brand-title menu-brand">LUMIERE</h1>
+      <div class="menu-subtitle">Circuit du Soleil &middot; Phase 1</div>
+    </div>
+
+    <div class="menu-actions">
+      <button id="btn-play" class="btn btn-primary" type="button">RACE</button>
+      <div class="menu-row">
+        <button id="btn-menu-cam" class="btn btn-glass" type="button">Cam: Cockpit</button>
+        <button id="btn-menu-gfx" class="btn btn-glass" type="button">GFX: Standard</button>
+        <button id="btn-menu-credits" class="btn btn-glass" type="button">Licences</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Start Lights gantry HUD indicator -->
+  <div id="start-lights" class="start-lights hidden" aria-live="polite">
+    <div class="light-pod">
+      <span class="light-bulb" id="light-1"></span>
+      <span class="light-bulb" id="light-2"></span>
+      <span class="light-bulb" id="light-3"></span>
+      <span class="light-bulb" id="light-4"></span>
+      <span class="light-bulb" id="light-5"></span>
+    </div>
+    <div id="start-lights-label" class="start-lights-label">GET READY</div>
+  </div>
+
+  <!-- In-race HUD -->
+  <div id="hud" class="hud hidden">
+    <div class="hud-top">
+      <div class="hud-cluster hud-left">
+        <div class="hud-pill">
+          <span class="hud-label">POS</span>
+          <span id="hud-pos" class="hud-value">P4<span class="hud-dim">/4</span></span>
+        </div>
+        <div class="hud-pill">
+          <span class="hud-label">LAP</span>
+          <span id="hud-lap" class="hud-value">1<span class="hud-dim">/3</span></span>
+        </div>
+        <div class="hud-pill hud-time-pill">
+          <span class="hud-label">TIME</span>
+          <span id="hud-time" class="hud-value hud-mono">0:00.0</span>
+        </div>
+      </div>
+
+      <div class="hud-cluster hud-center">
+        <div id="hud-wrongway" class="wrong-way hidden">WRONG WAY</div>
+      </div>
+
+      <div class="hud-cluster hud-right">
+        <div class="hud-pill hud-fps-pill">
+          <span class="hud-label">FPS</span>
+          <span id="hud-fps" class="hud-value hud-mono">60</span>
+        </div>
+        <button id="btn-cam" class="hud-btn" type="button" title="Switch Camera (C)">CAM</button>
+        <button id="btn-pause" class="hud-btn" type="button" title="Pause (P)">II</button>
+      </div>
+    </div>
+
+    <!-- Bottom centre speed readout -->
+    <div class="hud-speed-bar">
+      <div class="speed-card">
+        <span id="hud-gear" class="speed-gear">N</span>
+        <div class="speed-readout">
+          <span id="hud-speed" class="speed-value">0</span>
+          <span class="speed-unit">KM/H</span>
+        </div>
+        <div class="pedal-bars">
+          <div class="pedal-bar-track"><div id="bar-brake" class="pedal-bar-fill bar-brake"></div></div>
+          <div class="pedal-bar-track"><div id="bar-gas" class="pedal-bar-fill bar-gas"></div></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Mandatory landscape touch controls -->
+    <div class="touch-controls">
+      <div class="touch-left">
+        <button id="btn-steer-left" class="touch-btn steer-btn" type="button" aria-label="Steer Left">
+          <svg viewBox="0 0 24 24" width="38" height="38" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+        </button>
+        <button id="btn-steer-right" class="touch-btn steer-btn" type="button" aria-label="Steer Right">
+          <svg viewBox="0 0 24 24" width="38" height="38" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>
+        </button>
+      </div>
+
+      <div class="touch-right">
+        <button id="btn-brake" class="touch-btn pedal-btn brake-btn" type="button" aria-label="Brake">
+          <span class="pedal-label">BRAKE</span>
+        </button>
+        <button id="btn-gas" class="touch-btn pedal-btn gas-btn" type="button" aria-label="Accelerate">
+          <span class="pedal-label">GAS</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Pause overlay -->
+  <div id="pause-overlay" class="overlay modal-overlay hidden">
+    <div class="modal-card">
+      <h2>Paused</h2>
+      <div class="modal-stats">
+        <div><span class="stat-label">Camera</span><span id="pause-cam-label">Cockpit</span></div>
+        <div><span class="stat-label">Graphics</span><span id="pause-gfx-label">Standard</span></div>
+        <div><span class="stat-label">Audio</span><span id="pause-audio-label">On</span></div>
+      </div>
+      <div class="slider-row">
+        <div class="slider-header">
+          <label for="steer-sens-slider">Steering Sensitivity</label>
+          <span id="steer-sens-value">1.0&times;</span>
+        </div>
+        <input id="steer-sens-slider" type="range" min="0.6" max="1.8" step="0.1" value="1.0" />
+      </div>
+      <div class="modal-buttons">
+        <button id="btn-resume" class="btn btn-primary" type="button">RESUME</button>
+        <button id="btn-pause-cam" class="btn btn-glass" type="button">Switch Camera</button>
+        <button id="btn-pause-gfx" class="btn btn-glass" type="button">Toggle Low GFX</button>
+        <button id="btn-pause-audio" class="btn btn-glass" type="button">Toggle Sound</button>
+        <button id="btn-restart" class="btn btn-glass" type="button">Restart Race</button>
+        <button id="btn-pause-menu" class="btn btn-glass" type="button">Back to Menu</button>
+      </div>
+      <p class="key-hint">Keys: W/↑ Gas &middot; S/↓ Brake &middot; A/D or ←/→ Steer &middot; C Cam &middot; R Reset &middot; P Pause</p>
+    </div>
+  </div>
+
+  <!-- Race Finish overlay -->
+  <div id="finish-overlay" class="overlay modal-overlay hidden">
+    <div class="modal-card finish-card">
+      <div id="finish-pos" class="finish-pos">P1</div>
+      <h2>Race Complete</h2>
+      <div id="finish-results" class="finish-results"></div>
+      <div class="modal-buttons">
+        <button id="btn-finish-restart" class="btn btn-primary" type="button">RACE AGAIN</button>
+        <button id="btn-finish-menu" class="btn btn-glass" type="button">MENU</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Asset Licences modal -->
+  <div id="credits-overlay" class="overlay modal-overlay hidden">
+    <div class="modal-card credits-card">
+      <h2>Asset Credits &amp; Licences</h2>
+      <ul class="credits-list">
+        <li>
+          <strong>F1 Car 3D Model</strong> — "2026 Redbull RB22" by Tyler_Dave (Dave Love) on Sketchfab.
+          Modified (simplified into mobile LODs, liveries repainted, wheels &amp; steering wheel split).
+          <a href="https://sketchfab.com/3d-models/2026-redbull-rb22-0a3d24a58e0549d591a5a48c22eec383" target="_blank" rel="noopener">Model</a> &middot;
+          <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>
+        </li>
+        <li>
+          <strong>Asphalt Texture</strong> — "Asphalt Track" by Dimitrios Savva on Poly Haven.
+          <a href="https://polyhaven.com/a/asphalt_track" target="_blank" rel="noopener">Asset</a> &middot;
+          <a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener">CC0 1.0</a>
+        </li>
+        <li>
+          <strong>Grass Texture</strong> — "Sparse Grass" by Amal Kumar on Poly Haven.
+          <a href="https://polyhaven.com/a/sparse_grass" target="_blank" rel="noopener">Asset</a> &middot;
+          <a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener">CC0 1.0</a>
+        </li>
+        <li>
+          <strong>Gravel Runoff Texture</strong> — "Gravel Road" by Amal Kumar on Poly Haven.
+          <a href="https://polyhaven.com/a/gravel_road" target="_blank" rel="noopener">Asset</a> &middot;
+          <a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener">CC0 1.0</a>
+        </li>
+        <li>
+          <strong>Engine &amp; Libraries</strong> — Three.js (MIT), meshoptimizer (MIT). Sky dome, circuit geometry, halo overlay &amp; driver gloves are procedural.
+        </li>
+      </ul>
+      <button id="btn-credits-close" class="btn btn-primary" type="button">CLOSE</button>
+    </div>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>

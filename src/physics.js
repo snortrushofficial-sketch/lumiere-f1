@@ -1,0 +1,337 @@
+import { CAR_SPEC, RACE_LAPS } from './config.js';
+
+export function createCarState(driverCfg, gridSlot) {
+  return {
+    id: driverCfg.id,
+    name: driverCfg.name,
+    short: driverCfg.short,
+    number: driverCfg.number,
+    tier: driverCfg.tier || 'Player',
+    isPlayer: driverCfg.isPlayer,
+    x: gridSlot.x,
+    y: 0,
+    z: gridSlot.z,
+    vx: 0,
+    vz: 0,
+    yaw: gridSlot.yaw,          // 0 = pointing along +Z
+    speed: 0,                   // signed forward speed (m/s)
+    steer: 0,                   // -1 = LEFT, +1 = RIGHT
+    steerTarget: 0,
+    throttle: 0,                // 0..1
+    brake: 0,                   // 0..1
+    currentSteerLock: CAR_SPEC.maxSteerRad,
+    wheelSpin: 0,
+    visualRoll: 0,
+    visualPitch: 0,
+    surface: 'asphalt',
+    trackIdx: 0,
+    lateralOffset: 0,
+    progress: 0,                // continuous lap progress (0..RACE_LAPS+)
+    lastS: 0,
+    lap: 1,
+    sectorPassed: 0,            // bitmask for clean lap validation (0b111 = all 3 sectors)
+    lapStartTime: 0,
+    lastLapTime: null,
+    bestLapTime: null,
+    finished: false,
+    finishTime: null,
+    wrongWay: false,
+    // Fair AI telemetry (logged for Phase 1 verification!)
+    topSpeedKmh: 0,
+    avgSpeedAccum: 0,
+    avgSpeedSamples: 0,
+    mistakeCount: 0,
+    aiState: null,
+  };
+}
+
+export function resetCarToGrid(state, gridSlot, track) {
+  state.x = gridSlot.x;
+  state.z = gridSlot.z;
+  state.yaw = gridSlot.yaw;
+  const info = track.querySurface(state.x, state.z, -1);
+  state.y = info.y;
+  state.trackIdx = info.idx;
+  state.lastS = info.sample.s;
+  state.lateralOffset = info.lateral;
+  state.vx = 0;
+  state.vz = 0;
+  state.speed = 0;
+  state.steer = 0;
+  state.steerTarget = 0;
+  state.throttle = 0;
+  state.brake = 0;
+  state.wheelSpin = 0;
+  state.visualRoll = 0;
+  state.visualPitch = 0;
+  state.surface = 'asphalt';
+  state.lap = 1;
+  state.sectorPassed = 0;
+  state.progress = -((track.totalLength - info.sample.s) % track.totalLength) / track.totalLength;
+  if (info.sample.s < track.totalLength * 0.5) {
+    // Grid slots sit slightly behind z=0, i.e. near end of track spline
+    state.progress = (info.sample.s - track.totalLength) / track.totalLength;
+    if (info.sample.s < 50) state.progress = info.sample.s / track.totalLength;
+  }
+  state.lapStartTime = 0;
+  state.lastLapTime = null;
+  state.bestLapTime = null;
+  state.finished = false;
+  state.finishTime = null;
+  state.wrongWay = false;
+  state.topSpeedKmh = 0;
+  state.avgSpeedAccum = 0;
+  state.avgSpeedSamples = 0;
+  state.mistakeCount = 0;
+}
+
+// Compute forward & left unit vectors from yaw (right-handed: +Z forward, +X left, -X right)
+export function getCarVectors(yaw) {
+  const sinY = Math.sin(yaw);
+  const cosY = Math.cos(yaw);
+  return {
+    fx: sinY,  // forward X: sin(0)=0, sin(+pi/2)=+1 (+X = LEFT)
+    fz: cosY,  // forward Z: cos(0)=+1 (+Z = FORWARD)
+    lx: cosY,  // left X: cos(0)=+1 (+X = LEFT)
+    lz: -sinY, // left Z
+  };
+}
+
+// Fixed-timestep physics step — EXACT SAME function & CAR_SPEC for Player and AI!
+export function stepCarPhysics(state, input, dt, track, raceTime, raceActive, steerSensitivity = 1.0) {
+  // Fast, crisp, zero-lag steering ramp with smooth return-to-centre
+  state.steerTarget = Math.max(-1, Math.min(1, input.steer));
+  const turningIn = Math.abs(state.steerTarget) > Math.abs(state.steer);
+  const steerSpeed = turningIn ? CAR_SPEC.steerRampIn : CAR_SPEC.steerRampReturn;
+  const maxStep = steerSpeed * dt;
+  const diff = state.steerTarget - state.steer;
+  if (Math.abs(diff) <= maxStep) state.steer = state.steerTarget;
+  else state.steer += Math.sign(diff) * maxStep;
+
+  // Responsive pedals
+  state.throttle = raceActive ? Math.max(0, Math.min(1, input.throttle)) : 0;
+  state.brake = raceActive ? Math.max(0, Math.min(1, input.brake)) : 1;
+
+  // Surface detection
+  const info = track.querySurface(state.x, state.z, state.trackIdx);
+  state.trackIdx = info.idx;
+  state.surface = info.surface;
+  state.lateralOffset = info.lateral;
+  state.y = info.y;
+
+  let gripMult = 1.0;
+  let surfaceDrag = 0.0;
+  if (info.surface === 'kerb') {
+    gripMult = 0.94;
+    surfaceDrag = 0.4;
+  } else if (info.surface === 'grass') {
+    gripMult = 0.56;
+    surfaceDrag = 5.5;
+  } else if (info.surface === 'gravel') {
+    gripMult = 0.42;
+    surfaceDrag = 11.5;
+  }
+
+  const { fx, fz, lx, lz } = getCarVectors(state.yaw);
+  const vFwd = state.vx * fx + state.vz * fz;
+  const vLat = state.vx * lx + state.vz * lz;
+  const absSpeed = Math.abs(vFwd);
+
+  // Longitudinal forces (engine, brakes, reverse, aero drag, rolling resistance)
+  let aFwd = 0;
+  if (raceActive) {
+    if (state.throttle > 0.01) {
+      if (vFwd < -0.5) {
+        aFwd += state.throttle * CAR_SPEC.brakeDecel;
+      } else {
+        // Authentic power curve taper near top speed
+        const speedRatio = Math.min(1, absSpeed / CAR_SPEC.maxSpeed);
+        const engineCurve = 1.0 - 0.36 * speedRatio;
+        aFwd += state.throttle * CAR_SPEC.engineAccel * engineCurve;
+      }
+    }
+    if (state.brake > 0.01) {
+      if (vFwd > 0.5) {
+        aFwd -= state.brake * CAR_SPEC.brakeDecel;
+      } else {
+        // Hold brake while stopped => gentle reverse gear
+        const revFactor = Math.max(0, 1 - Math.abs(vFwd) / CAR_SPEC.reverseMaxSpeed);
+        aFwd -= state.brake * 10.5 * revFactor;
+      }
+    }
+  } else {
+    // Hold car steady on grid before lights out
+    aFwd = -vFwd * 12;
+  }
+
+  // Aero + rolling + surface drag (identical for all cars!)
+  const drag =
+    CAR_SPEC.rollingDrag +
+    CAR_SPEC.aeroDrag * vFwd * absSpeed +
+    surfaceDrag * (absSpeed > 0.2 ? 1 : 0);
+  if (vFwd > 0.01) aFwd -= drag;
+  else if (vFwd < -0.01) aFwd += drag;
+
+  let newVFwd = vFwd + aFwd * dt;
+  // Clamp top speed strictly to CAR_SPEC.maxSpeed (315 km/h) for ALL cars!
+  newVFwd = Math.max(-CAR_SPEC.reverseMaxSpeed, Math.min(CAR_SPEC.maxSpeed, newVFwd));
+  if (Math.abs(newVFwd) < 0.06 && state.throttle < 0.02 && state.brake < 0.02) {
+    newVFwd = 0;
+  }
+
+  // Speed-sensitive steering lock:
+  // sharp & agile at low/medium speed (32.1° @ 0 -> 24.2° @ 100 -> 21.0° @ 160),
+  // stable & non-twitchy at high speed (14.1° @ 315 km/h).
+  const speedFrac = Math.min(1, Math.abs(newVFwd) / CAR_SPEC.maxSpeed);
+  const sens = state.isPlayer ? Math.max(0.5, Math.min(1.8, steerSensitivity)) : 1.0;
+  const baseLock = CAR_SPEC.maxSteerRad * (1.0 - 0.56 * Math.pow(speedFrac, 0.72));
+  const steerLock = Math.min(0.68, baseLock * sens);
+  state.currentSteerLock = steerLock;
+
+  // UNIFIED SIGN CONVENTION:
+  // steer = -1 (LEFT)  => frontWheelYaw = +steerLock => yaw INCREASES (CCW from above, turns LEFT!)
+  // steer = +1 (RIGHT) => frontWheelYaw = -steerLock => yaw DECREASES (CW from above, turns RIGHT!)
+  const frontWheelAngle = -state.steer * steerLock;
+
+  // Crisp bicycle-model turn-in, clamped by realistic F1 tyre + aero downforce grip!
+  let yawRate = (newVFwd / CAR_SPEC.wheelbase) * Math.tan(frontWheelAngle);
+  const maxLatAccel = (CAR_SPEC.baseLateralGrip + CAR_SPEC.aeroLateralGrip * speedFrac * speedFrac) * gripMult;
+  if (Math.abs(newVFwd) > 1.0) {
+    const maxYawRate = maxLatAccel / Math.abs(newVFwd);
+    yawRate = Math.max(-maxYawRate, Math.min(maxYawRate, yawRate));
+  }
+  state.yaw += yawRate * dt;
+  state.yawRate = yawRate;
+
+  // Compute new basis after yaw update
+  const nb = getCarVectors(state.yaw);
+  // Crisp high-grip lateral damping so the car tracks sharply into apexes with zero floaty lag
+  const latGripDecay = gripMult * (13.5 + 4.5 * speedFrac);
+  const newVLat = vLat * Math.exp(-latGripDecay * dt);
+
+  state.vx = nb.fx * newVFwd + nb.lx * newVLat;
+  state.vz = nb.fz * newVFwd + nb.lz * newVLat;
+  state.speed = newVFwd;
+
+  state.x += state.vx * dt;
+  state.z += state.vz * dt;
+
+  // Track barrier containment (strictly outside runoff!)
+  const postInfo = track.querySurface(state.x, state.z, state.trackIdx);
+  const maxLat = postInfo.maxBarrierOffset - 0.55;
+  if (Math.abs(postInfo.lateral) > maxLat) {
+    const side = Math.sign(postInfo.lateral);
+    const excess = Math.abs(postInfo.lateral) - maxLat;
+    state.x -= postInfo.sample.left.x * side * excess;
+    state.z -= postInfo.sample.left.z * side * excess;
+    // Bounce slightly inward & scrub wall friction
+    const vIntoWall = state.vx * postInfo.sample.left.x * side + state.vz * postInfo.sample.left.z * side;
+    if (vIntoWall > 0) {
+      state.vx -= postInfo.sample.left.x * side * vIntoWall * 1.25;
+      state.vz -= postInfo.sample.left.z * side * vIntoWall * 1.25;
+      state.vx *= 0.9;
+      state.vz *= 0.9;
+    }
+  }
+
+  // Visual wheel spin (+X rotation rolls top of tyre toward +Z)
+  state.wheelSpin += (newVFwd / CAR_SPEC.wheelRadius) * dt;
+
+  // Visual weight transfer (roll on cornering, pitch dive on braking / squat on throttle)
+  const targetRoll = THREE_clamp(yawRate * newVFwd * 0.0011, -0.04, 0.04);
+  const targetPitch = THREE_clamp(-aFwd * 0.0012, -0.032, 0.025);
+  state.visualRoll += (targetRoll - state.visualRoll) * Math.min(1, 10 * dt);
+  state.visualPitch += (targetPitch - state.visualPitch) * Math.min(1, 10 * dt);
+
+  // Wrong-way check
+  const forwardDot = nb.fx * postInfo.sample.tangent.x + nb.fz * postInfo.sample.tangent.z;
+  state.wrongWay = raceActive && newVFwd > 4 && forwardDot < -0.35;
+
+  // Lap & sector progress tracking
+  const curS = postInfo.sample.s;
+  const frac = curS / track.totalLength;
+  if (frac > 0.2 && frac < 0.45) state.sectorPassed |= 1;
+  if (frac > 0.48 && frac < 0.72) state.sectorPassed |= 2;
+  if (frac > 0.75 && frac < 0.95) state.sectorPassed |= 4;
+
+  // Crossed start/finish line forward (from >85% of lap to <15%)
+  if (raceActive && state.lastS > track.totalLength * 0.85 && curS < track.totalLength * 0.15) {
+    if (state.sectorPassed === 7) {
+      const lapTime = raceTime - state.lapStartTime;
+      if (lapTime > 8) {
+        state.lastLapTime = lapTime;
+        if (state.bestLapTime === null || lapTime < state.bestLapTime) {
+          state.bestLapTime = lapTime;
+        }
+        state.lapStartTime = raceTime;
+        state.sectorPassed = 0;
+        if (state.lap >= RACE_LAPS && !state.finished) {
+          state.finished = true;
+          state.finishTime = raceTime;
+        } else {
+          state.lap += 1;
+        }
+      }
+    }
+  }
+  state.lastS = curS;
+
+  // Continuous progress for accurate P1-P4 race ranking
+  let lapFrac = curS / track.totalLength;
+  if (state.lap === 1 && state.sectorPassed === 0 && lapFrac > 0.85) {
+    lapFrac -= 1.0; // grid slot sits slightly behind start line
+  }
+  state.progress = (state.lap - 1) + lapFrac;
+
+  // Record speed telemetry (for honest AI reporting!)
+  if (raceActive) {
+    const kmh = Math.max(0, state.speed * 3.6);
+    if (kmh > state.topSpeedKmh) state.topSpeedKmh = kmh;
+    state.avgSpeedAccum += kmh;
+    state.avgSpeedSamples += 1;
+  }
+}
+
+function THREE_clamp(v, lo, hi) {
+  return v < lo ? lo : v > hi ? hi : v;
+}
+
+// Resolve car-to-car collisions with clean separation + momentum transfer
+export function resolveCarCollisions(cars) {
+  const minDist = CAR_SPEC.carRadius * 2.05;
+  for (let i = 0; i < cars.length; i++) {
+    for (let j = i + 1; j < cars.length; j++) {
+      const a = cars[i];
+      const b = cars[j];
+      const dx = b.x - a.x;
+      const dz = b.z - a.z;
+      const distSq = dx * dx + dz * dz;
+      if (distSq < minDist * minDist && distSq > 1e-6) {
+        const dist = Math.sqrt(distSq);
+        const nx = dx / dist;
+        const nz = dz / dist;
+        const overlap = (minDist - dist) * 0.52;
+        a.x -= nx * overlap;
+        a.z -= nz * overlap;
+        b.x += nx * overlap;
+        b.z += nz * overlap;
+
+        // Relative velocity along contact normal
+        const rvx = b.vx - a.vx;
+        const rvz = b.vz - a.vz;
+        const velAlongNormal = rvx * nx + rvz * nz;
+        if (velAlongNormal < 0) {
+          const restitution = 0.28;
+          const jImp = -(1 + restitution) * velAlongNormal * 0.5;
+          a.vx -= jImp * nx;
+          a.vz -= jImp * nz;
+          b.vx += jImp * nx;
+          b.vz += jImp * nz;
+          // Slight scrub from contact
+          a.vx *= 0.96; a.vz *= 0.96;
+          b.vx *= 0.96; b.vz *= 0.96;
+        }
+      }
+    }
+  }
+}

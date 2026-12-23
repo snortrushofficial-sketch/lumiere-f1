@@ -23,6 +23,11 @@ export function createCarState(driverCfg, gridSlot) {
     wheelSpin: 0,
     visualRoll: 0,
     visualPitch: 0,
+    suspBounce: 0,
+    suspVel: 0,
+    suspRoll: 0,
+    suspPitch: 0,
+    suspPhase: 0,
     surface: 'asphalt',
     trackIdx: 0,
     lateralOffset: 0,
@@ -64,6 +69,11 @@ export function resetCarToGrid(state, gridSlot, track) {
   state.wheelSpin = 0;
   state.visualRoll = 0;
   state.visualPitch = 0;
+  state.suspBounce = 0;
+  state.suspVel = 0;
+  state.suspRoll = 0;
+  state.suspPitch = 0;
+  state.suspPhase = 0;
   state.surface = 'asphalt';
   state.lap = 1;
   state.sectorPassed = 0;
@@ -238,10 +248,40 @@ export function stepCarPhysics(state, input, dt, track, raceTime, raceActive, st
   state.wheelSpin += (newVFwd / CAR_SPEC.wheelRadius) * dt;
 
   // Visual weight transfer (roll on cornering, pitch dive on braking / squat on throttle)
-  const targetRoll = THREE_clamp(yawRate * newVFwd * 0.0011, -0.04, 0.04);
-  const targetPitch = THREE_clamp(-aFwd * 0.0012, -0.032, 0.025);
+  const targetRoll = THREE_clamp(yawRate * newVFwd * 0.00125, -0.045, 0.045);
+  const targetPitch = THREE_clamp(-aFwd * 0.0013, -0.034, 0.028);
   state.visualRoll += (targetRoll - state.visualRoll) * Math.min(1, 10 * dt);
   state.visualPitch += (targetPitch - state.visualPitch) * Math.min(1, 10 * dt);
+
+  // Subtle damped-spring suspension movement over kerbs, grass/gravel, and road micro-bumps
+  const absSpd = Math.abs(newVFwd);
+  state.suspPhase += absSpd * dt * 1.45;
+  let bumpTarget = 0;
+  let rollRipple = 0;
+  let pitchRipple = 0;
+  if (absSpd > 2) {
+    const sf = Math.min(1, absSpd / CAR_SPEC.maxSpeed);
+    // Subtle asphalt road undulation
+    bumpTarget += Math.sin(state.suspPhase * 1.15) * 0.004 * sf;
+    if (info.surface === 'kerb') {
+      // Crisp periodic kerb rumble
+      bumpTarget += Math.sin(state.suspPhase * 5.8) * 0.017 * (0.45 + 0.55 * sf);
+      rollRipple = Math.sign(info.lateral || 1) * (0.008 + 0.007 * Math.sin(state.suspPhase * 5.8));
+      pitchRipple = Math.cos(state.suspPhase * 5.8) * 0.004;
+    } else if (info.surface === 'gravel' || info.surface === 'grass') {
+      // Heavier uneven off-track rumble
+      bumpTarget +=
+        (Math.sin(state.suspPhase * 4.2) * 0.6 + Math.sin(state.suspPhase * 7.3) * 0.4) * 0.026 * (0.4 + 0.6 * sf);
+      rollRipple = Math.sin(state.suspPhase * 3.7) * 0.015;
+    }
+  }
+  const kSpring = 180.0;
+  const cDamp = 15.0;
+  const fSpring = kSpring * (bumpTarget - (state.suspBounce || 0)) - cDamp * (state.suspVel || 0);
+  state.suspVel = (state.suspVel || 0) + fSpring * dt;
+  state.suspBounce = THREE_clamp((state.suspBounce || 0) + state.suspVel * dt, -0.04, 0.045);
+  state.suspRoll = (state.suspRoll || 0) + (rollRipple - (state.suspRoll || 0)) * Math.min(1, 14 * dt);
+  state.suspPitch = (state.suspPitch || 0) + (pitchRipple - (state.suspPitch || 0)) * Math.min(1, 14 * dt);
 
   // Wrong-way check
   const forwardDot = nb.fx * postInfo.sample.tangent.x + nb.fz * postInfo.sample.tangent.z;

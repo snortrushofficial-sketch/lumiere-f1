@@ -34,11 +34,11 @@ export const DRIVERS = [
     short: 'YOU',
     number: '17',
     isPlayer: true,
-    paint: 0xf4f6f9,      // pearl white
-    accent: 0x0b5ed7,     // cobalt blue
-    wing: 0xe6493d,       // coral accent
-    suit: 0xf4f6f9,
-    glove: 0x0b5ed7,
+    paint: 0x0f1318,      // glossy obsidian black
+    accent: 0xe62b2d,     // LUMIERE crimson red
+    wing: 0xe62b2d,       // red endplate accent
+    suit: 0x11161d,       // black racing suit
+    glove: 0xe62b2d,      // red racing gloves
     gridSlot: 3,          // starts P4 so player races past the 3 AI cars
   },
   {

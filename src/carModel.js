@@ -191,8 +191,7 @@ function buildNumberPlate(numText, bgHex, fgHex = '#ffffff') {
 
 // Animated gloved hands gripping the steering wheel at 9 & 3 + articulated racing suit forearms!
 function buildDriverHands(driverCfg, steeringWheelPivot) {
-  // Use slightly darker sleeve tone on light liveries so arms read cleanly in bright sunlight
-  const sleeveColor = driverCfg.isPlayer ? 0x1e3a5f : driverCfg.suit;
+  const sleeveColor = driverCfg.suit;
   const suitMat = new THREE.MeshStandardMaterial({
     color: sleeveColor,
     roughness: 0.8,
@@ -291,17 +290,36 @@ export async function createF1CarRig(driverCfg, url, isLowGfx = false) {
     if (matCache.has(orig.uuid)) return matCache.get(orig.uuid);
     const name = orig.name || '';
     let m;
-    // In Low GFX or on AI cars, use lightweight MeshLambertMaterial where possible for big mobile FPS win
-    const useCheap = isLowGfx || !driverCfg.isPlayer;
+    const isPlayer = driverCfg.isPlayer;
+    const useCheap = isLowGfx || !isPlayer;
     if (/^redbull_paint/.test(name)) {
-      m = useCheap
-        ? new THREE.MeshLambertMaterial({ color: driverCfg.paint })
-        : orig.clone();
-      if (!useCheap) {
-        m.map = null;
-        m.color = new THREE.Color(driverCfg.paint);
-        m.roughness = 0.24;
-        m.metalness = 0.35;
+      if (isPlayer && !isLowGfx) {
+        // Glossy clearcoat Obsidian Black reflecting sky softly without chrome glare on Halo facets
+        m = new THREE.MeshPhysicalMaterial({
+          color: driverCfg.paint,
+          roughness: 0.24,
+          metalness: 0.28,
+          clearcoat: 0.9,
+          clearcoatRoughness: 0.14,
+          envMapIntensity: 0.95,
+        });
+      } else if (isPlayer && isLowGfx) {
+        // Glossy specular fallback so black car still catches sunlight in Low GFX
+        m = new THREE.MeshPhongMaterial({
+          color: 0x161b22,
+          specular: 0x58687c,
+          shininess: 72,
+        });
+      } else {
+        m = useCheap
+          ? new THREE.MeshLambertMaterial({ color: driverCfg.paint })
+          : orig.clone();
+        if (!useCheap) {
+          m.map = null;
+          m.color = new THREE.Color(driverCfg.paint);
+          m.roughness = 0.24;
+          m.metalness = 0.35;
+        }
       }
     } else if (/^redbull_color/.test(name)) {
       m = useCheap
@@ -309,24 +327,37 @@ export async function createF1CarRig(driverCfg, url, isLowGfx = false) {
         : orig.clone();
       if (!useCheap) {
         m.color = new THREE.Color(driverCfg.accent);
-        m.roughness = 0.30;
-        m.metalness = 0.28;
+        m.roughness = 0.24;
+        m.metalness = 0.38;
       }
     } else if (/^redbull_carbon1|^redbull_carbon2|^redbull_carbon3/.test(name)) {
-      m = useCheap
-        ? new THREE.MeshLambertMaterial({ color: 0x2d333b })
-        : orig.clone();
-      if (!useCheap) {
-        m.color = new THREE.Color(0x2d333b);
-        m.roughness = 0.52;
-        m.metalness = 0.18;
+      if (isPlayer && !isLowGfx) {
+        m = orig.clone();
+        m.color = new THREE.Color(0x1f252e);
+        m.roughness = 0.42;
+        m.metalness = 0.28;
+      } else {
+        m = new THREE.MeshLambertMaterial({ color: isPlayer ? 0x1d232b : 0x2d333b });
       }
     } else if (/^redbull_detail/.test(name)) {
       m = orig.clone();
-      m.color = new THREE.Color(0xdbe3ec);
+      m.color = new THREE.Color(isPlayer ? 0x3b4452 : 0xdbe3ec);
       if (!useCheap) {
-        m.roughness = 0.45;
-        m.metalness = 0.2;
+        m.roughness = 0.34;
+        m.metalness = isPlayer ? 0.55 : 0.2;
+      }
+    } else if (/^redbull_wheel_hub/.test(name)) {
+      m = orig.clone();
+      if (!isLowGfx) {
+        m.color = new THREE.Color(isPlayer ? 0xcfd6df : 0xdbe3ec);
+        m.metalness = 0.78;
+        m.roughness = 0.24;
+      }
+    } else if (/^sidewall/.test(name)) {
+      m = orig.clone();
+      if (!isLowGfx) {
+        m.roughness = 0.72;
+        m.metalness = 0.08;
       }
     } else if (/^redbull_mirror/.test(name)) {
       m = orig.clone();
@@ -360,11 +391,51 @@ export async function createF1CarRig(driverCfg, url, isLowGfx = false) {
   finStripe.position.set(0, 0.87, -0.78);
   bodyTilt.add(finStripe);
 
+  // Signature LUMIERE crimson red racing lines on black player car (measured directly from rb22.glb)
+  if (driverCfg.isPlayer) {
+    // Crisp centre nose racing stripe hugging exact measured RB22 nose contour (+0.008m clearance)
+    const nosePoints = [
+      new THREE.Vector3(0, 0.742, 1.05),
+      new THREE.Vector3(0, 0.706, 1.30),
+      new THREE.Vector3(0, 0.688, 1.50),
+      new THREE.Vector3(0, 0.642, 1.72),
+      new THREE.Vector3(0, 0.608, 1.88),
+      new THREE.Vector3(0, 0.534, 2.20),
+      new THREE.Vector3(0, 0.483, 2.42),
+    ];
+    const noseCurve = new THREE.CatmullRomCurve3(nosePoints);
+    const ribVerts = [];
+    const ribIdx = [];
+    const segs = 24;
+    const hw = 0.018;
+    for (let i = 0; i <= segs; i++) {
+      const p = noseCurve.getPoint(i / segs);
+      ribVerts.push(-hw, p.y, p.z, hw, p.y, p.z);
+      if (i < segs) {
+        const b = i * 2;
+        ribIdx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
+      }
+    }
+    const ribGeo = new THREE.BufferGeometry();
+    ribGeo.setAttribute('position', new THREE.Float32BufferAttribute(ribVerts, 3));
+    ribGeo.setIndex(ribIdx);
+    ribGeo.computeVertexNormals();
+    const ribMat = new THREE.MeshLambertMaterial({ color: driverCfg.accent, side: THREE.DoubleSide });
+    bodyTilt.add(new THREE.Mesh(ribGeo, ribMat));
+
+    // Twin subtle sidepod red accent rails
+    for (const sx of [-0.66, 0.66]) {
+      const sideRail = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.026, 1.35), accentMat);
+      sideRail.position.set(sx, 0.48, -0.05);
+      bodyTilt.add(sideRail);
+    }
+  }
+
   const numTex = buildNumberPlate(driverCfg.number, driverCfg.accent, '#ffffff');
   const numMat = new THREE.MeshBasicMaterial({ map: numTex });
-  const noseNum = new THREE.Mesh(new THREE.PlaneGeometry(0.24, 0.24), numMat);
-  noseNum.rotation.x = -Math.PI * 0.42;
-  noseNum.position.set(0, 0.505, 1.88);
+  const noseNum = new THREE.Mesh(new THREE.PlaneGeometry(0.20, 0.20), numMat);
+  noseNum.rotation.x = -Math.PI / 2 + 0.255;
+  noseNum.position.set(0, 0.594, 1.98);
   bodyTilt.add(noseNum);
 
   // Subtle wing accent endplate caps for instant recognition between all 4 cars
@@ -375,18 +446,28 @@ export async function createF1CarRig(driverCfg, url, isLowGfx = false) {
     bodyTilt.add(fwCap);
   }
 
-  // Slim matte-carbon F1 Halo centre pillar (hugs the driver-facing inner edge
-  // of the RB22 pillar so it reads unmistakably as a slim F1 Halo pillar!)
-  const pillarMat = new THREE.MeshBasicMaterial({ color: 0x1b2028 });
+  // Clearly visible slim dark carbon Halo centre pillar anchored flush inside built-in Halo hoop
+  // (measured rb22.glb Halo apex: z=0.65 y=0.848..0.910, pillar base: z=0.85 y=0.720)
+  const haloGroup = new THREE.Group();
+  haloGroup.name = 'halo_centre_pillar';
+  const pillarMat = new THREE.MeshBasicMaterial({ color: 0x1a2029 });
   const pillarCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0.0, 0.922, 0.675),
-    new THREE.Vector3(0.0, 0.808, 0.745),
-    new THREE.Vector3(0.0, 0.675, 0.845),
+    new THREE.Vector3(0.0, 0.858, 0.675),
+    new THREE.Vector3(0.0, 0.785, 0.755),
+    new THREE.Vector3(0.0, 0.695, 0.845),
   ]);
   const pillarGeo = new THREE.TubeGeometry(pillarCurve, 10, 0.011, 6, false);
-  const haloPillar = new THREE.Mesh(pillarGeo, pillarMat);
-  haloPillar.name = 'halo_centre_pillar';
-  bodyTilt.add(haloPillar);
+  haloGroup.add(new THREE.Mesh(pillarGeo, pillarMat));
+  if (driverCfg.isPlayer) {
+    const seamCurve = new THREE.CatmullRomCurve3([
+      new THREE.Vector3(0.0, 0.854, 0.666),
+      new THREE.Vector3(0.0, 0.783, 0.746),
+      new THREE.Vector3(0.0, 0.695, 0.836),
+    ]);
+    haloGroup.add(new THREE.Mesh(new THREE.TubeGeometry(seamCurve, 10, 0.0032, 4, false), accentMat));
+  }
+  bodyTilt.add(haloGroup);
+  const haloPillar = haloGroup;
 
   // Driver helmet (visible in Chase / T-cam, hidden in Cockpit view so it never blocks camera!)
   const helmetGroup = new THREE.Group();
@@ -492,9 +573,10 @@ export async function createF1CarRig(driverCfg, url, isLowGfx = false) {
     root.position.set(state.x, state.y, state.z);
     root.rotation.set(0, state.yaw, 0);
 
-    // Subtle suspension roll & pitch feedback
-    bodyTilt.rotation.z = THREE.MathUtils.clamp(state.visualRoll, -0.045, 0.045);
-    bodyTilt.rotation.x = THREE.MathUtils.clamp(state.visualPitch, -0.035, 0.035);
+    // Subtle suspension bounce, roll & pitch feedback over kerbs, bumps, and aero load
+    bodyTilt.position.y = GROUND_OFFSET_Y + THREE.MathUtils.clamp(state.suspBounce || 0, -0.04, 0.045);
+    bodyTilt.rotation.z = THREE.MathUtils.clamp(state.visualRoll + (state.suspRoll || 0), -0.055, 0.055);
+    bodyTilt.rotation.x = THREE.MathUtils.clamp(state.visualPitch + (state.suspPitch || 0), -0.042, 0.038);
 
     // EXACT SIGN CONVENTION (right-handed, +Z forward, +X left, -X right):
     // state.steer = -1 (LEFT)  => front wheel yaw (+Y) = +maxSteerRad (turns LEFT!)

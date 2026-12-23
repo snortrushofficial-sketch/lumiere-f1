@@ -483,38 +483,39 @@ html, body {
 
 .touch-left, .touch-right {
   display: flex;
-  gap: 12px;
+  gap: 14px;
   align-items: flex-end;
   pointer-events: auto;
 }
 
 .touch-btn {
   appearance: none;
-  border: 1.5px solid rgba(15, 23, 42, 0.18);
-  background: rgba(255, 255, 255, 0.56);
+  border: 1.5px solid rgba(255, 255, 255, 0.35);
+  background: rgba(255, 255, 255, 0.42);
   color: var(--ink);
-  backdrop-filter: blur(5px);
-  -webkit-backdrop-filter: blur(5px);
-  border-radius: 18px;
+  backdrop-filter: blur(4px);
+  -webkit-backdrop-filter: blur(4px);
+  border-radius: 20px;
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
   touch-action: none;
+  -webkit-touch-callout: none;
   box-shadow: 0 6px 18px rgba(15, 23, 42, 0.14);
-  transition: transform 0.05s ease, background 0.06s ease;
+  transition: transform 0.04s ease, background 0.05s ease;
 }
 
 .steer-btn {
-  width: clamp(68px, 11vw, 94px);
-  height: clamp(68px, 11vw, 94px);
+  width: clamp(82px, 12.5vw, 108px);
+  height: clamp(82px, 12.5vw, 108px);
 }
 
 .steer-btn.pressed {
-  transform: scale(0.94);
-  background: rgba(11, 94, 215, 0.88);
+  transform: scale(0.95);
+  background: rgba(230, 43, 45, 0.86);
   color: #ffffff;
-  border-color: rgba(255, 255, 255, 0.45);
+  border-color: rgba(255, 255, 255, 0.55);
 }
 
 .pedal-btn {
@@ -524,35 +525,35 @@ html, body {
 }
 
 .pedal-label {
-  font-size: clamp(0.76rem, 1.45vw, 0.96rem);
+  font-size: clamp(0.84rem, 1.6vw, 1.05rem);
   pointer-events: none;
   padding: 0 6px;
 }
 
 .brake-btn {
-  width: clamp(72px, 10.6vw, 90px);
-  height: clamp(78px, 17vh, 110px);
-  background: rgba(255, 240, 240, 0.7);
+  width: clamp(82px, 11.8vw, 104px);
+  height: clamp(92px, 21vh, 132px);
+  background: rgba(255, 235, 235, 0.48);
   color: var(--brake);
-  border-color: rgba(220, 38, 38, 0.35);
+  border-color: rgba(220, 38, 38, 0.45);
 }
 
 .brake-btn.pressed {
-  transform: scale(0.94);
+  transform: scale(0.95);
   background: rgba(220, 38, 38, 0.9);
   color: #ffffff;
 }
 
 .gas-btn {
-  width: clamp(70px, 11vw, 96px);
-  height: clamp(104px, 23vh, 148px);
-  background: rgba(235, 252, 240, 0.66);
+  width: clamp(88px, 12.6vw, 112px);
+  height: clamp(118px, 27vh, 168px);
+  background: rgba(228, 252, 236, 0.48);
   color: var(--gas-active);
-  border-color: rgba(22, 163, 74, 0.38);
+  border-color: rgba(22, 163, 74, 0.48);
 }
 
 .gas-btn.pressed {
-  transform: scale(0.94);
+  transform: scale(0.95);
   background: rgba(22, 163, 74, 0.9);
   color: #ffffff;
 }
@@ -718,8 +719,8 @@ html, body {
   .speed-card { padding: 5px 12px; gap: 8px; }
   .speed-value { font-size: 1.75rem; min-width: 48px; }
   .speed-gear { font-size: 1.45rem; }
-  .steer-btn { width: 66px; height: 66px; }
-  .brake-btn { width: 76px; height: 76px; }
-  .gas-btn { width: 78px; height: 98px; }
+  .steer-btn { width: 82px; height: 82px; }
+  .brake-btn { width: 84px; height: 92px; }
+  .gas-btn { width: 88px; height: 118px; }
   .menu-brand { font-size: 2.3rem; }
 }

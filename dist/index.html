@@ -8,8 +8,8 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <title>LUMIERE — F1 Phase 1</title>
-  <script type="module" crossorigin src="/assets/index-BdTgsU5T.js"></script>
-  <link rel="stylesheet" crossorigin href="/assets/index-CEDEZHkg.css">
+  <script type="module" crossorigin src="/assets/index-C4OOB4lY.js"></script>
+  <link rel="stylesheet" crossorigin href="/assets/index-BRBESAg3.css">
 </head>
 <body>
   <canvas id="game-canvas"></canvas>
@@ -35,20 +35,38 @@
     </div>
   </div>
 
-  <!-- Main Menu (minimal, sunlit live 3D car backdrop) -->
+  <!-- Main Menu (minimal, sunlit live 3D car backdrop with Track & Weather setup) -->
   <div id="menu-overlay" class="menu-overlay hidden">
     <div class="menu-header">
       <h1 class="brand-title menu-brand">LUMIERE</h1>
-      <div class="menu-subtitle">Circuit du Soleil &middot; Phase 1</div>
+      <div id="menu-track-label" class="menu-subtitle">Circuit du Soleil &middot; Sunny</div>
     </div>
 
     <div class="menu-actions">
+      <div class="weather-strip" role="group" aria-label="Weather">
+        <button class="weather-pill active" data-weather="sunny" type="button">Sunny</button>
+        <button class="weather-pill" data-weather="cloudy" type="button">Cloudy</button>
+        <button class="weather-pill" data-weather="sunset" type="button">Sunset</button>
+        <button class="weather-pill" data-weather="rain" type="button">Rain</button>
+      </div>
       <button id="btn-play" class="btn btn-primary" type="button">RACE</button>
       <div class="menu-row">
+        <button id="btn-menu-tracks" class="btn btn-glass" type="button">Tracks</button>
         <button id="btn-menu-cam" class="btn btn-glass" type="button">Cam: Cockpit</button>
         <button id="btn-menu-gfx" class="btn btn-glass" type="button">GFX: Standard</button>
         <button id="btn-menu-credits" class="btn btn-glass" type="button">Licences</button>
       </div>
+    </div>
+  </div>
+
+  <!-- Separate Track Select Screen -->
+  <div id="track-select-overlay" class="overlay modal-overlay hidden">
+    <div class="track-select-panel">
+      <div class="track-select-header">
+        <h2>Select Circuit</h2>
+        <button id="btn-tracks-close" class="btn btn-glass" type="button">DONE</button>
+      </div>
+      <div id="track-cards" class="track-cards"></div>
     </div>
   </div>
 
@@ -70,7 +88,7 @@
       <div class="hud-cluster hud-left">
         <div class="hud-pill">
           <span class="hud-label">POS</span>
-          <span id="hud-pos" class="hud-value">P4<span class="hud-dim">/4</span></span>
+          <span id="hud-pos" class="hud-value">P12<span class="hud-dim">/12</span></span>
         </div>
         <div class="hud-pill">
           <span class="hud-label">LAP</span>

@@ -238,6 +238,120 @@ html, body {
   background: var(--glass-strong);
 }
 
+/* Weather selector pills on menu */
+.weather-strip {
+  display: flex;
+  gap: 6px;
+  justify-content: flex-end;
+  margin-bottom: 2px;
+}
+
+.weather-pill {
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  background: rgba(255, 255, 255, 0.62);
+  color: var(--ink);
+  border-radius: 99px;
+  padding: 6px 13px;
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 0.88rem;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  cursor: pointer;
+}
+
+.weather-pill.active {
+  background: #e62b2d;
+  color: #ffffff;
+  border-color: #ffffff;
+  box-shadow: 0 4px 12px rgba(230, 43, 45, 0.42);
+}
+
+/* Separate Track Select Screen */
+.track-select-panel {
+  width: min(820px, 94vw);
+  max-height: 90vh;
+  overflow-y: auto;
+  background: rgba(248, 250, 252, 0.94);
+  border: 1px solid rgba(15, 23, 42, 0.14);
+  border-radius: 20px;
+  padding: 16px 20px;
+  box-shadow: 0 24px 60px rgba(15, 23, 42, 0.30);
+}
+
+.track-select-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 12px;
+}
+
+.track-select-header h2 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 1.7rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.track-cards {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px;
+}
+
+.track-card {
+  appearance: none;
+  text-align: left;
+  border: 2px solid rgba(15, 23, 42, 0.12);
+  background: #ffffff;
+  border-radius: 14px;
+  padding: 12px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  color: var(--ink);
+  box-shadow: 0 4px 12px rgba(15, 23, 42, 0.06);
+}
+
+.track-card.selected {
+  border-color: #e62b2d;
+  background: #fff5f5;
+  box-shadow: 0 8px 22px rgba(230, 43, 45, 0.18);
+}
+
+.track-card svg {
+  width: 100%;
+  height: 112px;
+  background: #0f172a;
+  border-radius: 10px;
+}
+
+.track-card-title {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 1.2rem;
+  letter-spacing: 0.03em;
+}
+
+.track-card-sub {
+  font-size: 0.74rem;
+  color: var(--ink-muted);
+  font-weight: 600;
+}
+
+.track-card-meta {
+  display: flex;
+  justify-content: space-between;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: #334155;
+  border-top: 1px solid rgba(15, 23, 42, 0.08);
+  padding-top: 6px;
+}
+
 /* Start Lights */
 .start-lights {
   position: fixed;
@@ -730,11 +844,14 @@ html, body {
 }
 
 .finish-results {
-  margin: 12px 0 16px;
+  margin: 10px 0 12px;
+  max-height: 46vh;
+  overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
   text-align: left;
+  padding-right: 4px;
 }
 
 .result-row {

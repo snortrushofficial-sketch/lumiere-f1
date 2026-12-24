@@ -108,10 +108,8 @@ export function getCarVectors(yaw) {
 }
 
 // Fixed-timestep physics step — EXACT SAME function & CAR_SPEC for Player and AI!
-export function stepCarPhysics(state, input, dt, track, raceTime, raceActive, steerSensitivity = 1.0) {
-  // Smooth two-stage progressive steering (feels natural under thumb taps AND full holds!):
-  // Stage 1: instant subtle initial bite (no dead zone, no jerk)
-  // Stage 2: smooth progressive ramp so short taps carve gently & holds hit full lock
+export function stepCarPhysics(state, input, dt, track, raceTime, raceActive, steerSensitivity = 1.0, weatherGripMult = 1.0) {
+  // Smooth two-stage progressive steering (under 120ms to full lock, zero dead zone, silky return!)
   state.steerTarget = Math.max(-1, Math.min(1, input.steer));
   const diff = state.steerTarget - state.steer;
   const crossingSign =
@@ -147,16 +145,16 @@ export function stepCarPhysics(state, input, dt, track, raceTime, raceActive, st
   const rawRoadPitch = -Math.asin(Math.max(-0.26, Math.min(0.26, info.sample.tangent.y))) * slopeFwd;
   state.roadPitch = (state.roadPitch || 0) + (rawRoadPitch - (state.roadPitch || 0)) * Math.min(1, 10 * dt);
 
-  let gripMult = 1.0;
+  let gripMult = weatherGripMult;
   let surfaceDrag = 0.0;
   if (info.surface === 'kerb') {
-    gripMult = 0.94;
+    gripMult *= 0.94;
     surfaceDrag = 0.4;
   } else if (info.surface === 'grass') {
-    gripMult = 0.56;
+    gripMult *= 0.56;
     surfaceDrag = 5.5;
   } else if (info.surface === 'gravel') {
-    gripMult = 0.42;
+    gripMult *= 0.42;
     surfaceDrag = 11.5;
   }
 

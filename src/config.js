@@ -1,4 +1,4 @@
-// Shared physics spec — IDENTICAL for Player and ALL 3 AI cars.
+// Shared physics spec — IDENTICAL for Player and ALL 11 AI cars (12 cars total).
 // Zero rubber-banding, zero hidden AI speed boost.
 export const CAR_SPEC = {
   maxSpeed: 87.5,          // 315 km/h (87.5 m/s)
@@ -8,130 +8,295 @@ export const CAR_SPEC = {
   aeroDrag: 0.00215,       // drag deceleration coefficient * v^2
   rollingDrag: 0.55,       // m/s^2 base rolling resistance
   brakeDecel: 34.0,        // m/s^2 F1 carbon brakes
-  baseLateralGrip: 33.0,   // m/s^2 (~3.36 G) planted mechanical slick-tyre grip
-  aeroLateralGrip: 28.0,   // m/s^2 (+2.85 G downforce at 315 km/h -> ~6.2 G total)
-  maxSteerRad: 0.50,       // 28.6 deg front-tyre full lock at low speed (smooth & strong)
-  steerInitialBite: 0.14,  // crisp subtle bite (no twitchy jerk, zero dead zone!)
-  steerRampFast: 14.0,     // /s -> snappy initial response (0.14 -> 0.45 in ~22 ms)
-  steerRampIn: 7.5,        // /s -> smooth controllable build to full lock (~73 ms)
-  steerRampReturn: 14.5,   // /s -> silky smooth return to centre (~69 ms)
-  steerCrossRate: 18.0,    // /s -> controlled chicane transitions (zero spin/snap)
+  baseLateralGrip: 33.5,   // m/s^2 (~3.41 G) crisp mechanical slick-tyre grip
+  aeroLateralGrip: 28.0,   // m/s^2 (+2.85 G downforce at 315 km/h)
+  maxSteerRad: 0.53,       // 30.4 deg front-tyre full lock at low speed (sharp visible turn!)
+  steerInitialBite: 0.18,  // instant subtle bite on frame 1 (ZERO dead zone!)
+  steerRampFast: 16.0,     // /s -> snappy 0.18 -> 0.50 in ~20 ms
+  steerRampIn: 10.5,       // /s -> full lock in ~95-105 ms (< 120 ms target!)
+  steerRampReturn: 16.0,   // /s -> silky smooth return to centre (~62 ms)
+  steerCrossRate: 22.0,    // /s -> controlled crisp LEFT <-> RIGHT chicane flip
   wheelbase: 3.402,        // matches rb22.glb FL(+1.701) to RL(-1.701)
-  wheelRadius: 0.354,      // matches rb22.glb tyre radius (0.708 / 2)
+  wheelRadius: 0.354,      // matches rb22.glb tyre radius
   carRadius: 1.15,         // collision footprint half-width
   carHalfLength: 2.45,     // collision footprint half-length
-  // Visual steering wheel rotation (radians) at full lock (~64 deg each way)
   steeringWheelVisualMaxRad: 1.12,
 };
 
 export const RACE_LAPS = 3;
-export const TRACK_WIDTH = 14.0;      // generous 14m tarmac width
+export const TRACK_WIDTH = 14.5;
 export const KERB_WIDTH = 1.6;
-export const RUNOFF_WIDTH = 7.0;      // grass/gravel border before barrier
+export const RUNOFF_WIDTH = 7.0;
 
-// Distinct crisp daylight liveries (no dark cartoon look, no Red Bull branding)
-export const DRIVERS = [
+// 3 Distinct Circuits — each with its own shape, elevation profile, corners & scenery
+export const TRACKS = [
   {
-    id: 'player',
-    name: 'YOU (LUMIERE)',
-    short: 'YOU',
-    number: '17',
-    isPlayer: true,
-    paint: 0x0f1318,      // glossy obsidian black
-    accent: 0xe62b2d,     // LUMIERE crimson red
-    wing: 0xe62b2d,       // red endplate accent
-    suit: 0x11161d,       // black racing suit
-    glove: 0xe62b2d,      // red racing gloves
-    gridSlot: 3,          // starts P4 so player races past the 3 AI cars
+    id: 'soleil',
+    name: 'Circuit du Soleil',
+    subtitle: 'Alpine Valley · Flowing & Technical',
+    lengthLabel: '1.96 km',
+    elevLabel: '17 m',
+    cornersLabel: '8',
+    grassTex: '/textures/grass_rich.jpg',
+    hillPalette: { lush: 0x5c843c, meadow: 0x7da352, moss: 0x456a30, rock: 0x9ca198 },
+    treeTex: '/textures/tree_oak.png',
+    treeScale: 1.0,
+    bannerColor: '#0f172a',
+    bannerAccent: '#e62b2d',
+    controlPoints: [
+      [0, 0.0, 0],
+      [0, 0.0, 120],
+      [0, 0.5, 225],
+      [-42, 3.2, 325],
+      [-152, 7.8, 355],
+      [-262, 12.2, 285],
+      [-295, 14.5, 165],
+      [-398, 13.0, 98],
+      [-476, 6.5, -25],
+      [-452, -0.5, -172],
+      [-368, -2.5, -278],
+      [-248, -1.8, -245],
+      [-172, -0.5, -328],
+      [-64, 0.0, -308],
+      [-6, 0.0, -240],
+      [0, 0.0, -140],
+    ],
   },
   {
-    id: 'ai_pro',
-    name: 'A. Chen',
-    short: 'CHE',
-    number: '04',
-    isPlayer: false,
-    tier: 'Pro',
-    paint: 0xf08c2b,      // papaya amber
-    accent: 0x1e293b,     // slate
-    wing: 0x1e293b,
-    suit: 0xf08c2b,
-    glove: 0x1e293b,
-    gridSlot: 0,          // Pole position
-    // AI difficulty strictly via driving quality (NOT top speed!)
-    ai: {
-      lineOffset: 0.0,         // hugs optimal apex line (meters from racing line)
-      cornerConfidence: 0.94,  // how close to grip limit AI carries speed
-      brakeEarlyFactor: 0.92,  // uses 92% of braking capacity (slightly cautious)
-      throttleRate: 0.98,      // crisp corner exit pickup
-      lookaheadBase: 11,
-      lookaheadGain: 0.25,
-      mistakeChance: 0.015,    // rare tiny lift/wobble per corner zone
-      mistakeStrength: 0.14,
-      maxSpeedCap: CAR_SPEC.maxSpeed, // IDENTICAL to player
-    },
+    id: 'verde',
+    name: 'Autodromo Verde',
+    subtitle: 'Italian Parkland · High-Speed Power',
+    lengthLabel: '2.28 km',
+    elevLabel: '9 m',
+    cornersLabel: '6',
+    grassTex: '/textures/grass_tuscan.jpg',
+    hillPalette: { lush: 0x6f873f, meadow: 0x99a259, moss: 0x546831, rock: 0xb1a892 },
+    treeTex: '/textures/tree_cypress.png',
+    treeScale: 1.15,
+    bannerColor: '#1b3a24',
+    bannerAccent: '#e62b2d',
+    controlPoints: [
+      [0, 0.0, 0],
+      [0, 0.0, 160],
+      [0, 0.0, 310],
+      [-36, 1.5, 395],
+      [-105, 3.2, 385],
+      [-155, 5.0, 445],
+      [-290, 7.5, 455],
+      [-420, 8.5, 340],
+      [-445, 5.5, 150],
+      [-410, 2.5, -40],
+      [-395, 0.5, -230],
+      [-295, -0.5, -355],
+      [-145, -0.2, -345],
+      [-25, 0.0, -260],
+      [0, 0.0, -165],
+    ],
   },
   {
-    id: 'ai_club',
-    name: 'M. Rossi',
-    short: 'ROS',
-    number: '22',
-    isPlayer: false,
-    tier: 'Club',
-    paint: 0x14918c,      // emerald teal
-    accent: 0xe2e8f0,     // brushed silver
-    wing: 0x0f172a,
-    suit: 0x14918c,
-    glove: 0x0f172a,
-    gridSlot: 1,
-    ai: {
-      lineOffset: 0.95,        // slightly wider off the ideal apex
-      cornerConfidence: 0.85,  // leaves more grip margin in corners
-      brakeEarlyFactor: 0.82,  // brakes earlier than Pro
-      throttleRate: 0.88,      // slightly gentler exit throttle
-      lookaheadBase: 10.5,
-      lookaheadGain: 0.24,
-      mistakeChance: 0.045,    // occasional wide exit / slight hesitation
-      mistakeStrength: 0.22,
-      maxSpeedCap: CAR_SPEC.maxSpeed, // IDENTICAL to player
-    },
-  },
-  {
-    id: 'ai_rookie',
-    name: 'K. Sato',
-    short: 'SAT',
-    number: '88',
-    isPlayer: false,
-    tier: 'Rookie',
-    paint: 0xd9383a,      // crimson red
-    accent: 0xf8fafc,     // ivory
-    wing: 0x1f2937,
-    suit: 0xd9383a,
-    glove: 0xf8fafc,
-    gridSlot: 2,
-    ai: {
-      lineOffset: -1.45,       // conservative off-apex line
-      cornerConfidence: 0.77,  // noticeably slower through tight corners
-      brakeEarlyFactor: 0.72,  // brakes conservatively early
-      throttleRate: 0.78,      // cautious exit acceleration
-      lookaheadBase: 10,
-      lookaheadGain: 0.23,
-      mistakeChance: 0.085,    // occasional brief lift or steering wobble
-      mistakeStrength: 0.30,
-      maxSpeedCap: CAR_SPEC.maxSpeed, // IDENTICAL to player
-    },
+    id: 'silvercrest',
+    name: 'Silvercrest',
+    subtitle: 'Coastal Moorland · Fast S-Curves',
+    lengthLabel: '2.36 km',
+    elevLabel: '15 m',
+    cornersLabel: '10',
+    grassTex: '/textures/grass_coastal.jpg',
+    hillPalette: { lush: 0x4f7846, meadow: 0x6f9860, moss: 0x3b5f35, rock: 0x8f989e },
+    treeTex: '/textures/tree_oak.png',
+    treeScale: 0.94,
+    bannerColor: '#0f2338',
+    bannerAccent: '#f8fafc',
+    controlPoints: [
+      [0, 0.0, 0],
+      [0, 0.0, 130],
+      [0, 0.2, 235],
+      [-65, 2.8, 315],
+      [-170, 5.2, 300],
+      [-235, 8.5, 390],
+      [-355, 11.0, 390],
+      [-425, 9.0, 275],
+      [-375, 5.5, 165],
+      [-470, 3.0, 70],
+      [-465, -1.0, -85],
+      [-365, -3.5, -205],
+      [-405, -4.0, -325],
+      [-270, -2.0, -385],
+      [-135, -0.4, -320],
+      [-20, 0.0, -245],
+      [0, 0.0, -145],
+    ],
   },
 ];
 
-// Gears mapped purely for realistic F1 tachometer feel & sound
-export const GEAR_THRESHOLDS_KMH = [0, 88, 128, 168, 204, 238, 268, 294];
+// 4 Weather Modes — clear daylight visuals, physics grip & rain spray/wet road
+export const WEATHERS = [
+  {
+    id: 'sunny',
+    label: 'Sunny',
+    skyTex: '/textures/sky_sunny.jpg',
+    bgHex: 0xaed4f5,
+    fogHex: 0xcfe4f6,
+    fogDensity: 0.00095,
+    hemiSky: 0xcbe6ff,
+    hemiGround: 0x76925c,
+    hemiInt: 1.15,
+    sunColor: 0xfff6e0,
+    sunInt: 2.35,
+    sunPos: [120, 185, 130],
+    exposure: 1.06,
+    envInt: 0.65,
+    gripMult: 1.0,
+    isWet: false,
+    hasRain: false,
+  },
+  {
+    id: 'cloudy',
+    label: 'Cloudy',
+    skyTex: '/textures/sky_cloudy.jpg',
+    bgHex: 0xbdcad7,
+    fogHex: 0xc8d3de,
+    fogDensity: 0.00118,
+    hemiSky: 0xdce6f0,
+    hemiGround: 0x6f7f67,
+    hemiInt: 1.48,
+    sunColor: 0xeef3f8,
+    sunInt: 1.15,
+    sunPos: [60, 200, 90],
+    exposure: 1.04,
+    envInt: 0.48,
+    gripMult: 0.98,
+    isWet: false,
+    hasRain: false,
+  },
+  {
+    id: 'sunset',
+    label: 'Sunset',
+    skyTex: '/textures/sky_sunset.jpg',
+    bgHex: 0xd8a38c,
+    fogHex: 0xe3b18f,
+    fogDensity: 0.00112,
+    hemiSky: 0xf4c2a2,
+    hemiGround: 0x5c5b4a,
+    hemiInt: 1.02,
+    sunColor: 0xffb36c,
+    sunInt: 2.45,
+    sunPos: [200, 72, 165],
+    exposure: 1.08,
+    envInt: 0.72,
+    gripMult: 1.0,
+    isWet: false,
+    hasRain: false,
+  },
+  {
+    id: 'rain',
+    label: 'Rain',
+    skyTex: '/textures/sky_rain.jpg',
+    bgHex: 0x9aaab9,
+    fogHex: 0xaab8c5,
+    fogDensity: 0.00185,
+    hemiSky: 0xc8d6e4,
+    hemiGround: 0x56645e,
+    hemiInt: 1.38,
+    sunColor: 0xd9e4ee,
+    sunInt: 1.05,
+    sunPos: [80, 175, 100],
+    exposure: 1.02,
+    envInt: 0.95, // bright wet road sky reflections!
+    gripMult: 0.84, // slightly less grip in wet
+    isWet: true,
+    hasRain: true,
+  },
+];
 
+// 12 Cars Total: 1 Player (black + red LUMIERE livery) + 11 Fair AI Cars
+// ALL share CAR_SPEC.maxSpeed (315 km/h). Difficulty strictly via driving mistakes & line skill!
+function aiProfile(lineOffset, cornerConfidence, brakeEarlyFactor, throttleRate, mistakeChance, mistakeStrength, lookBase = 10.5) {
+  return {
+    lineOffset,
+    cornerConfidence,
+    brakeEarlyFactor,
+    throttleRate,
+    lookaheadBase: lookBase,
+    lookaheadGain: 0.24,
+    mistakeChance,
+    mistakeStrength,
+    maxSpeedCap: CAR_SPEC.maxSpeed, // IDENTICAL to player!
+  };
+}
+
+export const DRIVERS = [
+  {
+    id: 'player', name: 'YOU (LUMIERE)', short: 'YOU', number: '4', isPlayer: true,
+    paint: 0x0c0f14, accent: 0xe62b2d, wing: 0xe62b2d, suit: 0x11161d, glove: 0xe62b2d, gridSlot: 11,
+  },
+  {
+    id: 'ai_1', name: 'L. Moreau', short: 'MOR', number: '1', isPlayer: false, tier: 'Pro',
+    paint: 0xdc2626, accent: 0xfef3c7, wing: 0x111827, gridSlot: 0,
+    ai: aiProfile(0.0, 0.95, 0.93, 0.98, 0.012, 0.12, 11.2),
+  },
+  {
+    id: 'ai_2', name: 'A. Chen', short: 'CHE', number: '4', isPlayer: false, tier: 'Pro',
+    paint: 0xf08c2b, accent: 0x1e293b, wing: 0x1e293b, gridSlot: 1,
+    ai: aiProfile(0.25, 0.93, 0.91, 0.96, 0.018, 0.14, 11.0),
+  },
+  {
+    id: 'ai_3', name: 'M. Lindqvist', short: 'LIN', number: '16', isPlayer: false, tier: 'Pro',
+    paint: 0xcbd5e1, accent: 0x0ea5e9, wing: 0x0f172a, gridSlot: 2,
+    ai: aiProfile(-0.3, 0.91, 0.89, 0.94, 0.024, 0.16, 10.9),
+  },
+  {
+    id: 'ai_4', name: 'D. Silva', short: 'SIL', number: '11', isPlayer: false, tier: 'Midfield',
+    paint: 0x1e3a8a, accent: 0xfacc15, wing: 0x1e293b, gridSlot: 3,
+    ai: aiProfile(0.55, 0.89, 0.86, 0.92, 0.032, 0.19, 10.7),
+  },
+  {
+    id: 'ai_5', name: 'M. Rossi', short: 'ROS', number: '22', isPlayer: false, tier: 'Midfield',
+    paint: 0x0d9488, accent: 0xe2e8f0, wing: 0x0f172a, gridSlot: 4,
+    ai: aiProfile(-0.65, 0.87, 0.84, 0.90, 0.038, 0.21, 10.6),
+  },
+  {
+    id: 'ai_6', name: 'E. Navarro', short: 'NAV', number: '55', isPlayer: false, tier: 'Midfield',
+    paint: 0x2563eb, accent: 0xec4899, wing: 0x0f172a, gridSlot: 5,
+    ai: aiProfile(0.75, 0.85, 0.82, 0.88, 0.045, 0.22, 10.5),
+  },
+  {
+    id: 'ai_7', name: 'J. Becker', short: 'BEC', number: '27', isPlayer: false, tier: 'Club',
+    paint: 0x65a30d, accent: 0x0f172a, wing: 0x0f172a, gridSlot: 6,
+    ai: aiProfile(-0.9, 0.83, 0.80, 0.86, 0.052, 0.25, 10.4),
+  },
+  {
+    id: 'ai_8', name: 'R. Takahashi', short: 'TAK', number: '10', isPlayer: false, tier: 'Club',
+    paint: 0xf1f5f9, accent: 0xdc2626, wing: 0x1e293b, gridSlot: 7,
+    ai: aiProfile(1.05, 0.81, 0.78, 0.84, 0.058, 0.26, 10.3),
+  },
+  {
+    id: 'ai_9', name: 'N. Petrov', short: 'PET', number: '31', isPlayer: false, tier: 'Club',
+    paint: 0x0284c7, accent: 0xf8fafc, wing: 0x0f172a, gridSlot: 8,
+    ai: aiProfile(-1.15, 0.79, 0.75, 0.82, 0.068, 0.28, 10.2),
+  },
+  {
+    id: 'ai_10', name: 'T. Okafor', short: 'OKA', number: '77', isPlayer: false, tier: 'Rookie',
+    paint: 0xb45309, accent: 0x1e293b, wing: 0x0f172a, gridSlot: 9,
+    ai: aiProfile(1.3, 0.76, 0.72, 0.79, 0.082, 0.30, 10.0),
+  },
+  {
+    id: 'ai_11', name: 'K. Sato', short: 'SAT', number: '88', isPlayer: false, tier: 'Rookie',
+    paint: 0xbe185d, accent: 0xf8fafc, wing: 0x1e293b, gridSlot: 10,
+    ai: aiProfile(-1.4, 0.73, 0.69, 0.76, 0.095, 0.33, 9.8),
+  },
+];
+
+// Realistic 8-speed F1 gear display derived strictly from speed
 export function speedToGear(speedMs) {
-  if (speedMs < -0.8) return 'R';
-  const kmh = Math.max(0, speedMs * 3.6);
-  if (kmh < 2) return 'N';
-  let g = 1;
-  for (let i = 1; i < GEAR_THRESHOLDS_KMH.length; i++) {
-    if (kmh >= GEAR_THRESHOLDS_KMH[i]) g = i + 1;
-  }
-  return String(g);
+  const kmh = Math.abs(speedMs) * 3.6;
+  if (speedMs < -0.5) return 'R';
+  if (kmh < 4) return 'N';
+  if (kmh < 68) return '1';
+  if (kmh < 108) return '2';
+  if (kmh < 146) return '3';
+  if (kmh < 182) return '4';
+  if (kmh < 218) return '5';
+  if (kmh < 252) return '6';
+  if (kmh < 284) return '7';
+  return '8';
 }

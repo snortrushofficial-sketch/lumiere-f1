@@ -8,8 +8,8 @@
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <title>LUMIERE — F1 Phase 1</title>
-  <script type="module" crossorigin src="/assets/index-FtF3QFcs.js"></script>
-  <link rel="stylesheet" crossorigin href="/assets/index-BxmMUWcn.css">
+  <script type="module" crossorigin src="/assets/index-BdTgsU5T.js"></script>
+  <link rel="stylesheet" crossorigin href="/assets/index-CEDEZHkg.css">
 </head>
 <body>
   <canvas id="game-canvas"></canvas>
@@ -115,22 +115,41 @@
       </div>
     </div>
 
-    <!-- Mandatory landscape touch controls -->
+    <!-- Live transparent track minimap (matches reference left-side layout) -->
+    <canvas id="minimap-canvas" class="minimap-canvas" width="220" height="220" aria-hidden="true"></canvas>
+
+    <!-- Mandatory landscape touch controls (transparent sleek icons with huge corner hit zones) -->
     <div class="touch-controls">
       <div class="touch-left">
         <button id="btn-steer-left" class="touch-btn steer-btn" type="button" aria-label="Steer Left">
-          <svg viewBox="0 0 24 24" width="42" height="42" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>
+          <svg viewBox="0 0 24 24" width="46" height="46" fill="currentColor"><path d="M16.5 4.2a1.5 1.5 0 0 1 0 2.1L10.8 12l5.7 5.7a1.5 1.5 0 1 1-2.1 2.1l-6.75-6.75a1.5 1.5 0 0 1 0-2.1l6.75-6.75a1.5 1.5 0 0 1 2.1 0z"/></svg>
         </button>
         <button id="btn-steer-right" class="touch-btn steer-btn" type="button" aria-label="Steer Right">
-          <svg viewBox="0 0 24 24" width="42" height="42" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18l6-6-6-6"/></svg>
+          <svg viewBox="0 0 24 24" width="46" height="46" fill="currentColor"><path d="M7.5 4.2a1.5 1.5 0 0 1 2.1 0l6.75 6.75a1.5 1.5 0 0 1 0 2.1l-6.75 6.75a1.5 1.5 0 1 1-2.1-2.1L13.2 12 7.5 6.3a1.5 1.5 0 0 1 0-2.1z"/></svg>
         </button>
       </div>
 
       <div class="touch-right">
         <button id="btn-brake" class="touch-btn pedal-btn brake-btn" type="button" aria-label="Brake">
+          <svg class="pedal-svg" viewBox="0 0 64 76" aria-hidden="true">
+            <rect x="6" y="6" width="52" height="58" rx="10" fill="none" stroke="currentColor" stroke-width="4.2"/>
+            <line x1="15" y1="20" x2="49" y2="20" stroke="currentColor" stroke-width="4.2" stroke-linecap="round"/>
+            <line x1="15" y1="33" x2="49" y2="33" stroke="currentColor" stroke-width="4.2" stroke-linecap="round"/>
+            <line x1="15" y1="46" x2="49" y2="46" stroke="currentColor" stroke-width="4.2" stroke-linecap="round"/>
+            <line x1="19" y1="56" x2="45" y2="56" stroke="currentColor" stroke-width="3.6" stroke-linecap="round"/>
+          </svg>
           <span class="pedal-label">BRAKE</span>
         </button>
         <button id="btn-gas" class="touch-btn pedal-btn gas-btn" type="button" aria-label="Accelerate">
+          <svg class="pedal-svg gas-svg" viewBox="0 0 64 96" aria-hidden="true">
+            <path d="M22 6h26a8 8 0 0 1 8 8v68a8 8 0 0 1-8 8H16a8 8 0 0 1-8-8V34L22 6z" fill="none" stroke="currentColor" stroke-width="4.2" stroke-linejoin="round"/>
+            <line x1="25" y1="20" x2="47" y2="20" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
+            <line x1="18" y1="33" x2="47" y2="33" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
+            <line x1="17" y1="46" x2="47" y2="46" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
+            <line x1="17" y1="59" x2="47" y2="59" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
+            <line x1="17" y1="72" x2="47" y2="72" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
+            <line x1="20" y1="83" x2="44" y2="83" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/>
+          </svg>
           <span class="pedal-label">GAS</span>
         </button>
       </div>
@@ -149,9 +168,9 @@
       <div class="slider-row">
         <div class="slider-header">
           <label for="steer-sens-slider">Steering Sensitivity</label>
-          <span id="steer-sens-value">1.1&times;</span>
+          <span id="steer-sens-value">1.0&times;</span>
         </div>
-        <input id="steer-sens-slider" type="range" min="0.6" max="2.0" step="0.1" value="1.1" />
+        <input id="steer-sens-slider" type="range" min="0.6" max="2.0" step="0.1" value="1.0" />
       </div>
       <div class="slider-row">
         <div class="slider-header">

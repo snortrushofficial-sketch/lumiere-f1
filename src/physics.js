@@ -109,7 +109,9 @@ export function getCarVectors(yaw) {
 
 // Fixed-timestep physics step — EXACT SAME function & CAR_SPEC for Player and AI!
 export function stepCarPhysics(state, input, dt, track, raceTime, raceActive, steerSensitivity = 1.0) {
-  // Zero-lag, zero-dead-zone steering ramp with smooth return-to-centre
+  // Smooth two-stage progressive steering (feels natural under thumb taps AND full holds!):
+  // Stage 1: instant subtle initial bite (no dead zone, no jerk)
+  // Stage 2: smooth progressive ramp so short taps carve gently & holds hit full lock
   state.steerTarget = Math.max(-1, Math.min(1, input.steer));
   const diff = state.steerTarget - state.steer;
   const crossingSign =
@@ -117,13 +119,14 @@ export function stepCarPhysics(state, input, dt, track, raceTime, raceActive, st
   const turningIn = Math.abs(state.steerTarget) > Math.abs(state.steer);
 
   if (state.isPlayer && Math.abs(state.steerTarget) > 0.01 && Math.abs(state.steer) < 0.02) {
-    // Immediate bite on the first frame so there is zero dead zone
     state.steer = Math.sign(state.steerTarget) * Math.min(Math.abs(state.steerTarget), CAR_SPEC.steerInitialBite);
   } else {
     const steerSpeed = crossingSign
       ? CAR_SPEC.steerCrossRate
       : turningIn
-      ? CAR_SPEC.steerRampIn
+      ? Math.abs(state.steer) < 0.45
+        ? CAR_SPEC.steerRampFast
+        : CAR_SPEC.steerRampIn
       : CAR_SPEC.steerRampReturn;
     const maxStep = steerSpeed * dt;
     if (Math.abs(diff) <= maxStep) state.steer = state.steerTarget;
@@ -140,6 +143,9 @@ export function stepCarPhysics(state, input, dt, track, raceTime, raceActive, st
   state.surface = info.surface;
   state.lateralOffset = info.lateral;
   state.y = info.y;
+  const slopeFwd = Math.sin(state.yaw) * info.sample.tangent.x + Math.cos(state.yaw) * info.sample.tangent.z;
+  const rawRoadPitch = -Math.asin(Math.max(-0.26, Math.min(0.26, info.sample.tangent.y))) * slopeFwd;
+  state.roadPitch = (state.roadPitch || 0) + (rawRoadPitch - (state.roadPitch || 0)) * Math.min(1, 10 * dt);
 
   let gripMult = 1.0;
   let surfaceDrag = 0.0;
@@ -201,19 +207,22 @@ export function stepCarPhysics(state, input, dt, track, raceTime, raceActive, st
     newVFwd = 0;
   }
 
-  // Speed-sensitive steering lock:
-  // agile & sharp at low/medium speed (35.5° @ 0 -> 28.0° @ 50 -> 24.6° @ 100 -> 21.8° @ 160),
-  // calm & non-twitchy at high speed (13.5° @ 315 km/h).
+  // Speed-sensitive progressive steering lock:
+  // effortless agility in hairpins (28.6° @ 0 -> 19.2° @ 100 -> 14.7° @ 180),
+  // calm & razor-stable down 300+ km/h straights (9.2° @ 315 km/h).
   const speedFrac = Math.min(1, Math.abs(newVFwd) / CAR_SPEC.maxSpeed);
   const sens = state.isPlayer ? Math.max(0.6, Math.min(2.0, steerSensitivity)) : 1.0;
-  const baseLock = CAR_SPEC.maxSteerRad * (1.0 - 0.62 * Math.pow(speedFrac, 0.70));
-  const steerLock = Math.min(0.72, baseLock * sens);
+  const baseLock = CAR_SPEC.maxSteerRad * (1.0 - 0.68 * Math.pow(speedFrac, 0.66));
+  const steerLock = Math.min(0.64, baseLock * sens);
   state.currentSteerLock = steerLock;
+
+  // Non-linear response curve: micro-taps stay silky, full hold bites hard!
+  const shapedSteer = Math.sign(state.steer) * Math.pow(Math.abs(state.steer), 1.18);
 
   // UNIFIED SIGN CONVENTION:
   // steer = -1 (LEFT)  => frontWheelYaw = +steerLock => yaw INCREASES (CCW from above, turns LEFT!)
   // steer = +1 (RIGHT) => frontWheelYaw = -steerLock => yaw DECREASES (CW from above, turns RIGHT!)
-  const frontWheelAngle = -state.steer * steerLock;
+  const frontWheelAngle = -shapedSteer * steerLock;
 
   // Crisp bicycle-model turn-in, clamped by realistic F1 tyre + aero downforce grip!
   let yawRate = (newVFwd / CAR_SPEC.wheelbase) * Math.tan(frontWheelAngle);

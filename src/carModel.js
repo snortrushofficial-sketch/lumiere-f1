@@ -294,14 +294,14 @@ export async function createF1CarRig(driverCfg, url, isLowGfx = false) {
     const useCheap = isLowGfx || !isPlayer;
     if (/^redbull_paint/.test(name)) {
       if (isPlayer && !isLowGfx) {
-        // Glossy clearcoat Obsidian Black reflecting sky softly without chrome glare on Halo facets
+        // Rich satin-gloss Obsidian Black reflecting sky softly with minimal Halo glare
         m = new THREE.MeshPhysicalMaterial({
-          color: driverCfg.paint,
-          roughness: 0.24,
-          metalness: 0.28,
-          clearcoat: 0.9,
+          color: 0x0c0f14,
+          roughness: 0.28,
+          metalness: 0.22,
+          clearcoat: 0.85,
           clearcoatRoughness: 0.14,
-          envMapIntensity: 0.95,
+          envMapIntensity: 0.82,
         });
       } else if (isPlayer && isLowGfx) {
         // Glossy specular fallback so black car still catches sunlight in Low GFX
@@ -571,7 +571,8 @@ export async function createF1CarRig(driverCfg, url, isLowGfx = false) {
   // Sync visual car rig with physics state
   function syncVisuals(state, cameraMode, isPlayer) {
     root.position.set(state.x, state.y, state.z);
-    root.rotation.set(0, state.yaw, 0);
+    root.rotation.order = 'YXZ';
+    root.rotation.set(state.roadPitch || 0, state.yaw, 0);
 
     // Subtle suspension bounce, roll & pitch feedback over kerbs, bumps, and aero load
     bodyTilt.position.y = GROUND_OFFSET_Y + THREE.MathUtils.clamp(state.suspBounce || 0, -0.04, 0.045);

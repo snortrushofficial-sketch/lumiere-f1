@@ -8,13 +8,14 @@ export const CAR_SPEC = {
   aeroDrag: 0.00215,       // drag deceleration coefficient * v^2
   rollingDrag: 0.55,       // m/s^2 base rolling resistance
   brakeDecel: 34.0,        // m/s^2 F1 carbon brakes
-  baseLateralGrip: 34.0,   // m/s^2 (~3.47 G) crisp mechanical slick-tyre grip
-  aeroLateralGrip: 28.0,   // m/s^2 (+2.85 G downforce at 315 km/h -> ~6.3 G total)
-  maxSteerRad: 0.62,       // 35.5 deg front-tyre full lock at low speed
-  steerInitialBite: 0.30,  // instant zero-dead-zone response on frame 1 of press
-  steerRampIn: 28.0,       // /s -> ~0.025-0.036s to full lock
-  steerRampReturn: 24.0,   // /s -> ~0.042s silky smooth return to centre
-  steerCrossRate: 34.0,    // /s -> crisp LEFT <-> RIGHT chicane snap
+  baseLateralGrip: 33.0,   // m/s^2 (~3.36 G) planted mechanical slick-tyre grip
+  aeroLateralGrip: 28.0,   // m/s^2 (+2.85 G downforce at 315 km/h -> ~6.2 G total)
+  maxSteerRad: 0.50,       // 28.6 deg front-tyre full lock at low speed (smooth & strong)
+  steerInitialBite: 0.14,  // crisp subtle bite (no twitchy jerk, zero dead zone!)
+  steerRampFast: 14.0,     // /s -> snappy initial response (0.14 -> 0.45 in ~22 ms)
+  steerRampIn: 7.5,        // /s -> smooth controllable build to full lock (~73 ms)
+  steerRampReturn: 14.5,   // /s -> silky smooth return to centre (~69 ms)
+  steerCrossRate: 18.0,    // /s -> controlled chicane transitions (zero spin/snap)
   wheelbase: 3.402,        // matches rb22.glb FL(+1.701) to RL(-1.701)
   wheelRadius: 0.354,      // matches rb22.glb tyre radius (0.708 / 2)
   carRadius: 1.15,         // collision footprint half-width

@@ -2,20 +2,21 @@
 
 A lightweight, sunlit browser F1 racing prototype built with **Vite** and **Three.js** for mobile landscape touch controls (and keyboard).
 
-## Features (Phase 1 — Stage 1 Controls)
-- **Authoritative Multi-Touch Engine:** Capture-phase `e.touches` snapshot evaluation across generous corner zones (**zero dead-zone gap** between `LEFT ↔ RIGHT` and `BRAKE ↔ GAS`, extends to screen edges), ignoring `CAM`/Pause/modal taps so 2, 3, or 4 simultaneous touches never drop. Zero `backdrop-filter: blur()` on touch buttons eliminates GPU readback lag.
-- **Bigger Buttons & Vivid Pressed Feedback:** Enlarged default buttons (`92×92 px` steer, `92×106 px` brake, `98×134 px` gas at `915×412`) with instant solid colour + white outer glow ring on frame 1 (zero CSS transition delay). Includes a live **steering meter** under the speed readout.
-- **Customizable Settings (Pause Menu, persisted in `localStorage`):**
-  - **Steering Sensitivity:** `0.6× – 2.0×` (default `1.1×`).
+## Features (Phase 1 — Final Controls, Minimap & Track/Graphics Pass)
+- **Feel-First Multi-Touch Controls:** Capture-phase `e.touches` snapshot engine across generous corner zones (**zero dead-zone gaps** between `LEFT ↔ RIGHT` and `BRAKE ↔ GAS`, cached bounding rects for zero layout thrash, zero `backdrop-filter: blur()` lag). Sleek **transparent grooved `BRAKE`/`GAS` pedals & `<` `>` chevrons** snap instantly on frame 1 to vivid solid red/green with a white glow ring.
+- **Smooth Two-Stage Progressive Steering:** Subtle **`14%` frame-1 bite** (zero dead zone, zero jerk), progressive build to full lock in **`7 frames (117 ms)`**, silky return in **`5 frames (83 ms)`**, non-linear thumb curve (`1.18`), speed-sensitive lock (`28.6°` @ `0 km/h` → `19.5°` @ `100` → `16.2°` @ `160` → `9.2°` @ `315 km/h`).
+- **Settings Sliders (Pause Menu, saved in `localStorage`):**
+  - **Steering Sensitivity:** `0.6× – 2.0×` (default `1.0×`).
   - **Button Size:** `75% – 135%` (default `100%`).
-- **Zero-Lag, Zero-Dead-Zone Steering:** `35.5°` base low-speed lock (`39.1°` at `1.1×`) tapering to `13.5°` (`14.8°`) at `315 km/h` for high-speed stability; `30%` instant frame-1 bite, `3 frames (50 ms)` to full lock, `3 frames (50 ms)` return to centre, `4 frames (67 ms)` left↔right chicane flip.
-- **Stage A Player Livery & Cockpit:** Glossy clearcoat obsidian black (`#0f1318`) with LUMIERE crimson red (`#e62b2d`) nose stripe, `#4` plate, sidepod rails, black suit sleeves, red gloves, dark carbon Halo + flush red-seamed centre pillar, and damped-spring suspension bounce.
-- **Next Stages (pending approval):** Stage 2 — Live Minimap; Stage 3 — Full Track & Lighting rebuild.
+- **Live Transparent Minimap:** Crisp HiDPI `<canvas>` floating along the left edge (`background: transparent`, `pointer-events: none`) updating every frame with Circuit du Soleil outline, yellow start/finish marker, smaller livery-coloured AI dots, and a bright LUMIERE red/white player heading arrow.
+- **Rebuilt Circuit du Soleil & Lighting:** Real elevation changes (`-2.5 m` valley hairpin to `+14.5 m` hilltop esses + smooth car slope pitch), baked **`1024×512` cumulus cloud sky dome** (zero per-pixel fbm cost), atmospheric `FogExp2` haze, close rocky-green hills, lush grass verges, gravel traps in heavy braking corners, bright **FIA red-yellow kerbs**, slate Armco + horizontal tension-cable catch fencing (`alphaTest: 0.42`), open steel lattice truss start/finish gantry, crowded grandstand, charcoal/red pit garages, sponsor boards, `150/100/50 m` braking boards, and **`230` instanced alpha-cutout trees** (`≥ 24.5 m` off road in Standard / `110` in Low GFX).
+- **Glossy Black Car & Clean Cockpit:** Satin-gloss obsidian black (`#0c0f14`) with LUMIERE crimson red (`#e62b2d`) nose stripe, `#4` plate, sidepod rails, black sleeves, red gloves, dark carbon Halo + flush red-seamed centre pillar, visible front tyres & suspension wishbones, and damped-spring suspension bounce/roll over kerbs & bumps.
+- **Fair AI (3 cars):** Shared [`CAR_SPEC`](src/config.js) (`315 km/h` cap, identical accel/braking/grip). Difficulty (`Pro`, `Club`, `Rookie`) comes strictly from driving quality and mistakes.
 
 ## Project Structure
 ```
 lumiere/
-├── index.html                   # App shell, HUD, steer meter, settings sliders
+├── index.html                   # App shell, HUD, live minimap canvas, SVG pedals, sliders
 ├── vite.config.js               # Vite config (dev/preview host settings)
 ├── package.json                 # Dependencies (three, meshoptimizer, vite)
 ├── android/                     # Offline Android WebView wrapper + APK build script
@@ -24,22 +25,23 @@ lumiere/
 │   ├── res/mipmap-*/            # LUMIERE obsidian/red launcher icons
 │   └── src/com/lumiere/f1/      # MainActivity serving dist/ offline via lumiere.local
 ├── releases/
-│   ├── lumiere-stageA-debug.apk # Previous Stage A build (kept intact)
-│   └── lumiere-stage1-debug.apk # Latest Stage 1 Controls signed debug APK
+│   ├── lumiere-stageA-debug.apk # Stage A build (kept intact)
+│   ├── lumiere-stage1-debug.apk # Stage 1 build (kept intact)
+│   └── lumiere-final-debug.apk  # Latest complete Phase 1 signed debug APK
 ├── public/
 │   ├── models/
 │   │   ├── rb22.glb             # Player Standard LOD (66,120 tris, 1.8 MB)
 │   │   └── rb22_low.glb         # AI & Low GFX LOD (35,201 tris, 1.5 MB)
 │   └── textures/                # 6 Poly Haven CC0 textures (asphalt, grass, gravel, hill)
 ├── src/
-│   ├── main.js                  # Authoritative e.touches multi-touch, settings, camera, loop
-│   ├── config.js                # Shared CAR_SPEC (zero-lag steering), liveries, fair AI
-│   ├── track.js                 # Circuit du Soleil spline & scenery
-│   ├── carModel.js              # GLB loader, obsidian/red livery, Halo pillar, hands
-│   ├── physics.js               # 60 Hz physics, instant-bite steering, suspension spring
+│   ├── main.js                  # Multi-touch, live minimap, fog, shadows, cameras, loop
+│   ├── config.js                # Shared CAR_SPEC (progressive steering), liveries, fair AI
+│   ├── track.js                 # Elevation track, clouds, hills, kerbs, fencing, truss, trees
+│   ├── carModel.js              # GLB loader, obsidian/red livery, slope pitch, Halo pillar, hands
+│   ├── physics.js               # 60 Hz physics, two-stage steering, slope pitch, suspension spring
 │   ├── ai.js                    # Fair skill-based AI driver controller
 │   ├── audio.js                 # Procedural Web Audio V6 turbo-hybrid synth
-│   └── style.css                # Enlarged zero-blur touch controls, steer meter, compact Pause
+│   └── style.css                # Transparent pedals, live minimap, steer meter, compact Pause
 └── dist/                        # Pre-built production bundle
 ```
 
@@ -54,18 +56,22 @@ npm run preview  # Preview dist/ locally
 ```
 
 ### Android Debug APK (Offline Sideload)
-Download **`releases/lumiere-stage1-debug.apk`** directly from this repository (`minSdk 26 / Android 8.0+`, landscape fullscreen, 100% offline — all models and textures bundled inside).
+Download **`releases/lumiere-final-debug.apk`** directly from this repository (`minSdk 26 / Android 8.0+`, landscape fullscreen, 100% offline — all models and textures bundled inside).
 
 To rebuild from `dist/`:
 ```bash
 npm run build
-./android/build-apk.sh releases/lumiere-stage1-debug.apk
+./android/build-apk.sh releases/lumiere-final-debug.apk
 ```
 
-## Stage 1 Touch & Steering Verification
-- **Full touch-only lap (`Lap 1 → Lap 2` via DOM `TouchEvent`s):** Completed (`progress: 1.000`), `854` events, `306` state transitions, `218` multi-touch ticks, `23` trail-braking ticks, **`0` dropped touches** (`3,465` total events across stress + lap tests, `0` dropped).
-- **Peak telemetry during touch lap:** `243.3 km/h`, `39.1°` max wheel lock (`1.1×`), `83.1°/s` peak yaw rate (`101.8°/s` low-speed check).
-- **Headless verification FPS:** `20–22 FPS` under **SwiftShader CPU WebGL** (`40 FPS` briefly in Cockpit after removing button `backdrop-filter: blur()`). Real Moto G45 Adreno 619 FPS must be measured on device via the APK.
+## Verification & Performance Notes
+- **Multi-touch (`0` errors):** Verified simultaneous `GAS + LEFT`, `GAS + LEFT + BRAKE`, and unscaled gap midpoint slide (`midX - 2px` → `midX + 2px`, zero dead zone).
+- **Render Stats (`915×412`):**
+  - Standard Cockpit (grid): `100` draw calls / `102,811` tris (`25 FPS` SwiftShader CPU)
+  - Standard Chase (gantry/all cars): `299` draw calls / `207,191` tris (`20 FPS` SwiftShader CPU)
+  - Low GFX Cockpit: `284` draw calls / `157,073` tris (`20 FPS` SwiftShader CPU)
+- **Track clearance:** `1,955 m` total length, minimum tree distance **`24.5 m`** from road centreline.
+- **Note on FPS:** Headless Chromium uses **SwiftShader CPU software WebGL** (`20–25 FPS`). Actual Moto G45 Adreno 619 FPS and real thumb feel must be tested on device via the APK.
 
 ## Asset Credits & Licences
 - **F1 Car 3D Model:** *"2026 Redbull RB22"* by `Tyler_Dave` (Dave Love) — [Sketchfab](https://sketchfab.com/3d-models/2026-redbull-rb22-0a3d24a58e0549d591a5a48c22eec383) — [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). *Modified: simplified into mobile LODs, meshopt-compressed, repainted into LUMIERE liveries, decals hidden, wheels and steering wheel split for animation, slim carbon Halo centre pillar and steering brow cap added.*

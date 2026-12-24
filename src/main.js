@@ -34,6 +34,8 @@ const hudWrongWay = document.getElementById('hud-wrongway');
 const barGas = document.getElementById('bar-gas');
 const barBrake = document.getElementById('bar-brake');
 const barSteer = document.getElementById('bar-steer');
+const minimapCanvas = document.getElementById('minimap-canvas');
+const minimapCtx = minimapCanvas ? minimapCanvas.getContext('2d') : null;
 
 const btnMenuCam = document.getElementById('btn-menu-cam');
 const btnMenuGfx = document.getElementById('btn-menu-gfx');
@@ -55,7 +57,7 @@ let steerSensitivity = (() => {
     const saved = parseFloat(localStorage.getItem('lumiere_steer_sens'));
     if (Number.isFinite(saved) && saved >= 0.6 && saved <= 2.0) return saved;
   } catch {}
-  return 1.1;
+  return 1.0;
 })();
 if (steerSensSlider) steerSensSlider.value = String(steerSensitivity);
 if (steerSensValue) steerSensValue.textContent = `${steerSensitivity.toFixed(1)}×`;
@@ -67,11 +69,13 @@ let buttonScale = (() => {
   } catch {}
   return 1.0;
 })();
+let controlRectsDirty = true;
 function applyButtonScale(scale) {
   buttonScale = Math.max(0.75, Math.min(1.35, Number(scale) || 1.0));
   document.documentElement.style.setProperty('--btn-scale', String(buttonScale));
   if (btnSizeSlider) btnSizeSlider.value = String(buttonScale);
   if (btnSizeValue) btnSizeValue.textContent = `${Math.round(buttonScale * 100)}%`;
+  controlRectsDirty = true;
 }
 applyButtonScale(buttonScale);
 let raceTime = 0;
@@ -104,21 +108,21 @@ scene.environmentIntensity = 0.65;
 
 const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.08, 1100);
 
-// Lights (bright natural daylight!)
-const hemiLight = new THREE.HemisphereLight(0xc8e4ff, 0x9aa97f, 1.08);
+// Lights (crisp sunlit European daylight!)
+const hemiLight = new THREE.HemisphereLight(0xc8e4ff, 0x76925c, 1.12);
 scene.add(hemiLight);
 
-const sunLight = new THREE.DirectionalLight(0xfff8ea, 2.05);
-sunLight.position.set(120, 190, 130);
+const sunLight = new THREE.DirectionalLight(0xfff6e3, 2.25);
+sunLight.position.set(120, 185, 135);
 sunLight.shadow.mapSize.set(512, 512);
 sunLight.shadow.camera.near = 25;
-sunLight.shadow.camera.far = 360;
-const sBound = 65;
+sunLight.shadow.camera.far = 340;
+const sBound = 55;
 sunLight.shadow.camera.left = -sBound;
 sunLight.shadow.camera.right = sBound;
 sunLight.shadow.camera.top = sBound;
 sunLight.shadow.camera.bottom = -sBound;
-sunLight.shadow.bias = -0.001;
+sunLight.shadow.bias = -0.0006;
 scene.add(sunLight);
 scene.add(sunLight.target);
 
@@ -128,11 +132,12 @@ function applyGraphicsSettings() {
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.shadowMap.enabled = !isLowGfx;
   sunLight.castShadow = !isLowGfx;
-  scene.fog = isLowGfx ? null : new THREE.FogExp2(0xd1e5f7, 0.00072);
+  // Subtle sunlit atmospheric haze giving real distant-hill depth!
+  scene.fog = new THREE.FogExp2(0xd0e4f6, isLowGfx ? 0.00085 : 0.00122);
   scene.environment = isLowGfx ? null : envRT.texture;
-  scene.environmentIntensity = isLowGfx ? 0.0 : 0.65;
-  hemiLight.intensity = isLowGfx ? 1.45 : 1.08;
-  sunLight.intensity = isLowGfx ? 2.15 : 2.05;
+  scene.environmentIntensity = isLowGfx ? 0.0 : 0.62;
+  hemiLight.intensity = isLowGfx ? 1.48 : 1.12;
+  sunLight.intensity = isLowGfx ? 2.25 : 2.25;
   btnMenuGfx.textContent = `GFX: ${isLowGfx ? 'Low' : 'Standard'}`;
   pauseGfxLabel.textContent = isLowGfx ? 'Low' : 'Standard';
 }
@@ -146,7 +151,106 @@ function updateCameraLabels() {
 let track = null;
 const cars = []; // [{ cfg, state, rig }]
 let playerEntry = null;
-let autoPilotTest = false; // only activated if automated test explicitly turns it on via debug hook
+let autoPilotTest = false;
+
+// --- Live Transparent Minimap (pre-computed outline, crisp 60 FPS dot updates!) ---
+let minimapCache = null;
+function initMinimap(trk) {
+  if (!trk || !minimapCanvas) return;
+  const samples = trk.samples;
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  for (const s of samples) {
+    if (s.pos.x < minX) minX = s.pos.x;
+    if (s.pos.x > maxX) maxX = s.pos.x;
+    if (s.pos.z < minZ) minZ = s.pos.z;
+    if (s.pos.z > maxZ) maxZ = s.pos.z;
+  }
+  const w = minimapCanvas.width;
+  const h = minimapCanvas.height;
+  const pad = 18;
+  const spanX = Math.max(1, maxX - minX);
+  const spanZ = Math.max(1, maxZ - minZ);
+  const scale = Math.min((w - pad * 2) / spanX, (h - pad * 2) / spanZ);
+  const offX = (w - spanX * scale) * 0.5;
+  const offY = (h - spanZ * scale) * 0.5;
+
+  const toMapX = (wx) => offX + (maxX - wx) * scale; // mirror +X left so map matches player orientation!
+  const toMapY = (wz) => offY + (maxZ - wz) * scale; // +Z up
+
+  const pts = [];
+  for (let i = 0; i < samples.length; i += 4) {
+    pts.push([toMapX(samples[i].pos.x), toMapY(samples[i].pos.z)]);
+  }
+  minimapCache = { pts, toMapX, toMapY, w, h, startPt: [toMapX(samples[0].pos.x), toMapY(samples[0].pos.z)] };
+}
+
+function drawMinimap() {
+  if (!minimapCtx || !minimapCache || mode === 'menu') return;
+  const { pts, toMapX, toMapY, w, h, startPt } = minimapCache;
+  minimapCtx.clearRect(0, 0, w, h);
+
+  // Subtle dark outer track shadow for instant legibility over bright sky or grass
+  minimapCtx.lineCap = 'round';
+  minimapCtx.lineJoin = 'round';
+  minimapCtx.beginPath();
+  for (let i = 0; i < pts.length; i++) {
+    if (i === 0) minimapCtx.moveTo(pts[i][0], pts[i][1]);
+    else minimapCtx.lineTo(pts[i][0], pts[i][1]);
+  }
+  minimapCtx.closePath();
+  minimapCtx.strokeStyle = 'rgba(15, 23, 42, 0.55)';
+  minimapCtx.lineWidth = 11;
+  minimapCtx.stroke();
+
+  minimapCtx.strokeStyle = 'rgba(248, 250, 252, 0.85)';
+  minimapCtx.lineWidth = 5;
+  minimapCtx.stroke();
+
+  // Start/finish line marker
+  minimapCtx.beginPath();
+  minimapCtx.arc(startPt[0], startPt[1], 4.5, 0, Math.PI * 2);
+  minimapCtx.fillStyle = '#facc15';
+  minimapCtx.fill();
+
+  // AI car dots (smaller, distinct livery colours)
+  for (const c of cars) {
+    if (c.cfg.isPlayer) continue;
+    const mx = toMapX(c.state.x);
+    const my = toMapY(c.state.z);
+    minimapCtx.beginPath();
+    minimapCtx.arc(mx, my, 5.2, 0, Math.PI * 2);
+    minimapCtx.fillStyle = `#${c.cfg.paint.toString(16).padStart(6, '0')}`;
+    minimapCtx.fill();
+    minimapCtx.lineWidth = 1.6;
+    minimapCtx.strokeStyle = 'rgba(255,255,255,0.92)';
+    minimapCtx.stroke();
+  }
+
+  // Player dot (bright LUMIERE red + white outer halo + heading arrow!)
+  if (playerEntry) {
+    const px = toMapX(playerEntry.state.x);
+    const py = toMapY(playerEntry.state.z);
+    const { fx, fz } = getCarVectors(playerEntry.state.yaw);
+    const dx = -fx; // matches mirrored X axis
+    const dy = -fz; // +Z up
+
+    minimapCtx.beginPath();
+    minimapCtx.arc(px, py, 9.5, 0, Math.PI * 2);
+    minimapCtx.fillStyle = 'rgba(230, 43, 45, 0.28)';
+    minimapCtx.fill();
+
+    minimapCtx.beginPath();
+    minimapCtx.moveTo(px + dx * 12, py + dy * 12);
+    minimapCtx.lineTo(px - dy * 6.5 - dx * 5, py + dx * 6.5 - dy * 5);
+    minimapCtx.lineTo(px + dy * 6.5 - dx * 5, py - dx * 6.5 - dy * 5);
+    minimapCtx.closePath();
+    minimapCtx.fillStyle = '#e62b2d';
+    minimapCtx.fill();
+    minimapCtx.lineWidth = 2;
+    minimapCtx.strokeStyle = '#ffffff';
+    minimapCtx.stroke();
+  }
+}
 
 async function buildWorld() {
   loadingFill.style.width = '22%';
@@ -168,6 +272,7 @@ async function buildWorld() {
   cars.length = 0;
 
   track = buildTrack(scene, isLowGfx);
+  initMinimap(track);
   loadingFill.style.width = '45%';
   loadingStatus.textContent = 'Loading licensed F1 car models…';
 
@@ -234,43 +339,41 @@ function clearAllTouches() {
   syncButtonStates();
 }
 
-// Classify a finger coordinate against generous corner zones with ZERO dead-zone gap!
-// Left zone: entire bottom-left quadrant covering LEFT & RIGHT split cleanly at their midpoint.
-// Right zone: entire bottom-right quadrant covering BRAKE & GAS split cleanly at their midpoint.
-function classifyTouchPoint(x, y) {
+let cachedRects = null;
+function refreshControlRects() {
   const lEl = btnEls.get('btn-steer-left');
   const rEl = btnEls.get('btn-steer-right');
   const bEl = btnEls.get('btn-brake');
   const gEl = btnEls.get('btn-gas');
-  if (!lEl || !rEl || !bEl || !gEl) return null;
-
+  if (!lEl || !rEl || !bEl || !gEl) return;
   const lRect = lEl.getBoundingClientRect();
   const rRect = rEl.getBoundingClientRect();
   const bRect = bEl.getBoundingClientRect();
   const gRect = gEl.getBoundingClientRect();
-  if (lRect.width === 0 || gRect.width === 0) return null;
+  if (lRect.width === 0 || gRect.width === 0) return;
+  cachedRects = {
+    leftTop: Math.min(lRect.top, rRect.top) - 38,
+    leftMaxX: rRect.right + 32,
+    leftMidX: (lRect.right + rRect.left) * 0.5,
+    rightTop: Math.min(bRect.top, gRect.top) - 38,
+    rightMinX: bRect.left - 32,
+    rightMidX: (bRect.right + gRect.left) * 0.5,
+    vw: window.innerWidth,
+    vh: window.innerHeight,
+  };
+  controlRectsDirty = false;
+}
 
-  const zonePadTop = 34;
-  const zonePadSide = 28;
-  const vw = window.innerWidth;
-  const vh = window.innerHeight;
-
-  // Left steering cluster zone (reaches all the way to left & bottom edges!)
-  const leftTop = Math.min(lRect.top, rRect.top) - zonePadTop;
-  const leftMaxX = rRect.right + zonePadSide;
-  if (x >= 0 && x <= leftMaxX && y >= leftTop && y <= vh) {
-    const midX = (lRect.right + rRect.left) * 0.5;
-    return x <= midX ? 'left' : 'right';
+// Classify a finger coordinate against generous corner zones with ZERO dead-zone gap!
+function classifyTouchPoint(x, y) {
+  if (controlRectsDirty || !cachedRects) refreshControlRects();
+  if (!cachedRects) return null;
+  if (x >= 0 && x <= cachedRects.leftMaxX && y >= cachedRects.leftTop && y <= cachedRects.vh) {
+    return x <= cachedRects.leftMidX ? 'left' : 'right';
   }
-
-  // Right pedals cluster zone (reaches all the way to right & bottom edges!)
-  const rightTop = Math.min(bRect.top, gRect.top) - zonePadTop;
-  const rightMinX = bRect.left - zonePadSide;
-  if (x >= rightMinX && x <= vw && y >= rightTop && y <= vh) {
-    const midX = (bRect.right + gRect.left) * 0.5;
-    return x <= midX ? 'brake' : 'gas';
+  if (x >= cachedRects.rightMinX && x <= cachedRects.vw && y >= cachedRects.rightTop && y <= cachedRects.vh) {
+    return x <= cachedRects.rightMidX ? 'brake' : 'gas';
   }
-
   return null;
 }
 
@@ -588,6 +691,7 @@ if (btnSizeSlider) {
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
+  controlRectsDirty = true;
   applyGraphicsSettings();
 });
 
@@ -642,8 +746,8 @@ function updateCamera(dt) {
     // dark carbon Halo + slim red-seamed centre pillar, and open road all frame cleanly!
     camera.fov = 74 + Math.min(9, Math.max(0, p.speed * 0.095));
     camera.updateProjectionMatrix();
-    const eyeLocal = new THREE.Vector3(shakeX, 1.07 + shakeY, 0.02);
-    const lookLocal = new THREE.Vector3(shakeX * 0.5, 0.60 + shakeY * 0.35, 13.5);
+    const eyeLocal = new THREE.Vector3(shakeX, 1.09 + shakeY, 0.0);
+    const lookLocal = new THREE.Vector3(shakeX * 0.5, 0.62 + shakeY * 0.35, 14.0);
     // Subtle look-into-turn head turn + gentle cornering horizon roll
     lookLocal.x -= p.steer * 0.65;
     playerEntry.rig.root.updateMatrixWorld(true);
@@ -811,6 +915,7 @@ function tick(now) {
       }
     }
     updateHUD(now);
+    drawMinimap();
   }
 
   updateCamera(rawDt);

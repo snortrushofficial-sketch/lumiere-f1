@@ -502,7 +502,19 @@ html, body {
   border-radius: 99px;
 }
 
-/* Touch controls — zero backdrop-filter blur for zero Adreno GPU readback latency */
+/* Transparent live track minimap (left edge above steering arrows) */
+.minimap-canvas {
+  position: fixed;
+  left: max(12px, env(safe-area-inset-left));
+  top: clamp(50px, 16vh, 72px);
+  width: clamp(104px, 13.5vw, 132px);
+  height: clamp(104px, 13.5vw, 132px);
+  background: transparent;
+  pointer-events: none;
+  z-index: 22;
+}
+
+/* Touch controls — sleek transparent reference-style silhouettes, zero blur lag */
 .touch-controls {
   position: fixed;
   left: max(12px, env(safe-area-inset-left));
@@ -524,19 +536,21 @@ html, body {
 
 .touch-btn {
   appearance: none;
-  border: 2px solid rgba(255, 255, 255, 0.62);
-  background: rgba(248, 250, 252, 0.34);
-  color: #0f172a;
-  border-radius: calc(22px * var(--btn-scale));
+  border: 2px solid rgba(255, 255, 255, 0.34);
+  background: rgba(15, 23, 42, 0.16);
+  color: rgba(255, 255, 255, 0.86);
+  border-radius: calc(20px * var(--btn-scale));
   display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
+  gap: 2px;
   cursor: pointer;
   touch-action: none;
   -webkit-touch-callout: none;
   user-select: none;
   -webkit-user-select: none;
-  box-shadow: 0 6px 16px rgba(15, 23, 42, 0.18);
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.18);
   will-change: transform;
 }
 
@@ -550,7 +564,7 @@ html, body {
   background: rgba(230, 43, 45, 0.94);
   color: #ffffff;
   border-color: #ffffff;
-  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.92), 0 0 22px rgba(230, 43, 45, 0.8);
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.92), 0 0 22px rgba(230, 43, 45, 0.82);
 }
 
 .pedal-btn {
@@ -559,18 +573,29 @@ html, body {
   letter-spacing: 0.08em;
 }
 
-.pedal-label {
-  font-size: calc(clamp(0.92rem, 1.8vw, 1.16rem) * var(--btn-scale));
+.pedal-svg {
+  width: calc(44px * var(--btn-scale));
+  height: calc(52px * var(--btn-scale));
   pointer-events: none;
-  padding: 0 6px;
+}
+
+.gas-svg {
+  width: calc(48px * var(--btn-scale));
+  height: calc(74px * var(--btn-scale));
+}
+
+.pedal-label {
+  font-size: calc(clamp(0.70rem, 1.3vw, 0.88rem) * var(--btn-scale));
+  pointer-events: none;
+  line-height: 1;
 }
 
 .brake-btn {
   width: calc(clamp(90px, 12.8vw, 114px) * var(--btn-scale));
   height: calc(clamp(104px, 23vh, 142px) * var(--btn-scale));
-  background: rgba(254, 226, 226, 0.36);
-  color: #dc2626;
-  border-color: rgba(239, 68, 68, 0.75);
+  background: rgba(220, 38, 38, 0.16);
+  color: rgba(255, 238, 238, 0.92);
+  border-color: rgba(248, 113, 113, 0.58);
 }
 
 .brake-btn.pressed {
@@ -578,15 +603,15 @@ html, body {
   background: rgba(220, 38, 38, 0.96);
   color: #ffffff;
   border-color: #ffffff;
-  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.92), 0 0 22px rgba(220, 38, 38, 0.8);
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.92), 0 0 22px rgba(220, 38, 38, 0.85);
 }
 
 .gas-btn {
   width: calc(clamp(96px, 13.8vw, 122px) * var(--btn-scale));
   height: calc(clamp(132px, 30vh, 178px) * var(--btn-scale));
-  background: rgba(220, 252, 231, 0.36);
-  color: #15803d;
-  border-color: rgba(34, 197, 94, 0.78);
+  background: rgba(22, 163, 74, 0.16);
+  color: rgba(235, 255, 242, 0.92);
+  border-color: rgba(74, 222, 128, 0.62);
 }
 
 .gas-btn.pressed {
@@ -594,7 +619,7 @@ html, body {
   background: rgba(22, 163, 74, 0.96);
   color: #ffffff;
   border-color: #ffffff;
-  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.92), 0 0 22px rgba(22, 163, 74, 0.8);
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.92), 0 0 22px rgba(22, 163, 74, 0.85);
 }
 
 /* Modals */

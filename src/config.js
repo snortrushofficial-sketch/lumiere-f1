@@ -21,6 +21,13 @@ export const CAR_SPEC = {
   carRadius: 1.15,         // collision footprint half-width
   carHalfLength: 2.45,     // collision footprint half-length
   steeringWheelVisualMaxRad: 1.25,
+  // Fair DRS spec — IDENTICAL for Player and ALL 11 AI cars!
+  drsMaxSpeed: 93.61,      // 337 km/h (+22 km/h when DRS open in a DRS zone!)
+  drsMaxSpeedKmh: 337,
+  drsDuration: 4.5,        // seconds active
+  drsCooldown: 6.0,        // seconds cooldown after closing
+  drsMinSpeedMs: 25.0,     // 90 km/h minimum speed to activate
+  drsDragMult: 0.72,       // reduced drag with rear wing flap open
 };
 
 export const RACE_LAPS = 3;
@@ -128,24 +135,24 @@ export const TRACKS = [
   },
 ];
 
-// 4 Weather Modes — real Poly Haven CC0 HDRIs for sky & car paint reflections!
+// 4 Weather Modes — real photographic cloud sky domes + Poly Haven CC0 HDRI reflections!
 export const WEATHERS = [
   {
     id: 'sunny',
     label: 'Sunny',
     hdriUrl: '/hdris/sunny.hdr',
-    skyTex: '/textures/sky_sunny.jpg',
-    bgHex: 0x9fc2e4,
-    fogHex: 0x9cb3cb,
-    fogDensity: 0.00105,
-    hemiSky: 0xd8ebff,
-    hemiGround: 0xa68d6d,
-    hemiInt: 1.38,
-    sunColor: 0xfff1d6,
-    sunInt: 2.55,
-    sunPos: [140, 125, 110],
+    skyTex: '/textures/sky_dome_sunny.jpg',
+    bgHex: 0x6ea8e0,
+    fogHex: 0xaecbe6,
+    fogDensity: 0.00088,
+    hemiSky: 0xdcf0ff,
+    hemiGround: 0x9b896a,
+    hemiInt: 1.42,
+    sunColor: 0xfff3d6,
+    sunInt: 2.85,
+    sunPos: [145, 130, 135],
     exposure: 1.06,
-    envInt: 1.25,
+    envInt: 1.35,
     gripMult: 1.0,
     isWet: false,
     hasRain: false,
@@ -154,16 +161,16 @@ export const WEATHERS = [
     id: 'cloudy',
     label: 'Cloudy',
     hdriUrl: '/hdris/cloudy.hdr',
-    skyTex: '/textures/sky_cloudy.jpg',
-    bgHex: 0xb5c0ca,
-    fogHex: 0xb8c3cd,
-    fogDensity: 0.00128,
-    hemiSky: 0xdce6f0,
-    hemiGround: 0x869085,
-    hemiInt: 1.48,
-    sunColor: 0xeef2f7,
-    sunInt: 1.25,
-    sunPos: [60, 195, 90],
+    skyTex: '/textures/sky_dome_cloudy.jpg',
+    bgHex: 0x9aa6b3,
+    fogHex: 0xb2bcc7,
+    fogDensity: 0.00138,
+    hemiSky: 0xd5dfe8,
+    hemiGround: 0x7c847d,
+    hemiInt: 1.55,
+    sunColor: 0xe6ecf2,
+    sunInt: 1.08,
+    sunPos: [55, 200, 95],
     exposure: 1.12,
     envInt: 1.15,
     gripMult: 0.98,
@@ -174,18 +181,18 @@ export const WEATHERS = [
     id: 'sunset',
     label: 'Sunset',
     hdriUrl: '/hdris/sunset.hdr',
-    skyTex: '/textures/sky_sunset.jpg',
-    bgHex: 0xc99177,
-    fogHex: 0xc99a83,
-    fogDensity: 0.00122,
-    hemiSky: 0xf6c5a0,
-    hemiGround: 0x7d6b56,
-    hemiInt: 1.22,
-    sunColor: 0xffab62,
-    sunInt: 2.75,
-    sunPos: [220, 62, 165],
-    exposure: 1.08,
-    envInt: 1.3,
+    skyTex: '/textures/sky_dome_sunset.jpg',
+    bgHex: 0xd88252,
+    fogHex: 0xd6966e,
+    fogDensity: 0.00112,
+    hemiSky: 0xffc08c,
+    hemiGround: 0x7a5c44,
+    hemiInt: 1.25,
+    sunColor: 0xff9844,
+    sunInt: 3.15,
+    sunPos: [-95, 42, 240],
+    exposure: 1.10,
+    envInt: 1.4,
     gripMult: 1.0,
     isWet: false,
     hasRain: false,
@@ -194,26 +201,27 @@ export const WEATHERS = [
     id: 'rain',
     label: 'Rain',
     hdriUrl: '/hdris/rain.hdr',
-    skyTex: '/textures/sky_rain.jpg',
-    bgHex: 0x7f8c99,
-    fogHex: 0x8795a3,
-    fogDensity: 0.00185,
-    hemiSky: 0xc2d0dc,
-    hemiGround: 0x627070,
-    hemiInt: 1.45,
-    sunColor: 0xdce6f0,
-    sunInt: 1.25,
-    sunPos: [80, 160, 100],
+    skyTex: '/textures/sky_dome_rain.jpg',
+    bgHex: 0x52606d,
+    fogHex: 0x677582,
+    fogDensity: 0.00205,
+    hemiSky: 0xaab9c7,
+    hemiGround: 0x4e595e,
+    hemiInt: 1.38,
+    sunColor: 0xcbd8e6,
+    sunInt: 1.15,
+    sunPos: [80, 165, 110],
     exposure: 1.18,
-    envInt: 1.45,
+    envInt: 1.95,
     gripMult: 0.84,
     isWet: true,
     hasRain: true,
   },
 ];
 
-// 12 Cars Total: 1 Player (black + red LUMIERE livery) + 11 Fair AI Cars
-// ALL share CAR_SPEC.maxSpeed (315 km/h). Difficulty strictly via driving mistakes & line skill!
+// 12 Cars Total: 1 Player (black + crimson LUMIERE livery) + 11 Authentic-Livery Fair AI Cars
+// ALL share CAR_SPEC.maxSpeed (315 km/h) and CAR_SPEC.drsMaxSpeed (337 km/h with DRS open).
+// Difficulty comes strictly from driving mistakes & line skill!
 function aiProfile(lineOffset, cornerConfidence, brakeEarlyFactor, throttleRate, mistakeChance, mistakeStrength, lookBase = 10.5) {
   return {
     lineOffset,
@@ -231,61 +239,72 @@ function aiProfile(lineOffset, cornerConfidence, brakeEarlyFactor, throttleRate,
 export const DRIVERS = [
   {
     id: 'player', name: 'YOU (LUMIERE)', short: 'YOU', number: '4', isPlayer: true,
-    paint: 0x0c0f14, accent: 0xe62b2d, wing: 0xe62b2d, suit: 0x11161d, glove: 0xe62b2d, gridSlot: 11,
+    paint: 0x161a22, accent: 0xe62b2d, wing: 0xe62b2d, secondary: 0xf1f5f9, suit: 0x11161d, glove: 0xe62b2d, gridSlot: 11,
   },
   {
     id: 'ai_1', name: 'L. Moreau', short: 'MOR', number: '1', isPlayer: false, tier: 'Pro',
-    paint: 0xdc2626, accent: 0xfef3c7, wing: 0x111827, gridSlot: 0,
+    // Scuderia Rosso — Crimson Red / Black / White
+    paint: 0xc81e1e, accent: 0xf8fafc, wing: 0x111827, secondary: 0xfacc15, gridSlot: 0,
     ai: aiProfile(0.0, 0.95, 0.93, 0.98, 0.012, 0.12, 11.2),
   },
   {
     id: 'ai_2', name: 'A. Chen', short: 'CHE', number: '4', isPlayer: false, tier: 'Pro',
-    paint: 0xf08c2b, accent: 0x1e293b, wing: 0x1e293b, gridSlot: 1,
+    // Papaya & Carbon
+    paint: 0xea580c, accent: 0x0f172a, wing: 0x1e293b, secondary: 0x38bdf8, gridSlot: 1,
     ai: aiProfile(0.25, 0.93, 0.91, 0.96, 0.018, 0.14, 11.0),
   },
   {
-    id: 'ai_3', name: 'M. Lindqvist', short: 'LIN', number: '16', isPlayer: false, tier: 'Pro',
-    paint: 0xcbd5e1, accent: 0x0ea5e9, wing: 0x0f172a, gridSlot: 2,
+    id: 'ai_3', name: 'M. Lindqvist', short: 'LIN', number: '63', isPlayer: false, tier: 'Pro',
+    // Silver Arrow — Metallic Silver / Petronas Teal
+    paint: 0xd1d5db, accent: 0x06b6d4, wing: 0x0f172a, secondary: 0x111827, gridSlot: 2,
     ai: aiProfile(-0.3, 0.91, 0.89, 0.94, 0.024, 0.16, 10.9),
   },
   {
     id: 'ai_4', name: 'D. Silva', short: 'SIL', number: '11', isPlayer: false, tier: 'Midfield',
-    paint: 0x1e3a8a, accent: 0xfacc15, wing: 0x1e293b, gridSlot: 3,
+    // Racing Navy / Solar Yellow
+    paint: 0x1d4ed8, accent: 0xfacc15, wing: 0x0f172a, secondary: 0xef4444, gridSlot: 3,
     ai: aiProfile(0.55, 0.89, 0.86, 0.92, 0.032, 0.19, 10.7),
   },
   {
-    id: 'ai_5', name: 'M. Rossi', short: 'ROS', number: '22', isPlayer: false, tier: 'Midfield',
-    paint: 0x0d9488, accent: 0xe2e8f0, wing: 0x0f172a, gridSlot: 4,
+    id: 'ai_5', name: 'M. Rossi', short: 'ROS', number: '14', isPlayer: false, tier: 'Midfield',
+    // British Racing Green / Lime
+    paint: 0x065f46, accent: 0xa3e635, wing: 0x0f172a, secondary: 0xe2e8f0, gridSlot: 4,
     ai: aiProfile(-0.65, 0.87, 0.84, 0.90, 0.038, 0.21, 10.6),
   },
   {
-    id: 'ai_6', name: 'E. Navarro', short: 'NAV', number: '55', isPlayer: false, tier: 'Midfield',
-    paint: 0x2563eb, accent: 0xec4899, wing: 0x0f172a, gridSlot: 5,
+    id: 'ai_6', name: 'E. Navarro', short: 'NAV', number: '10', isPlayer: false, tier: 'Midfield',
+    // Cobalt Blue / crisp White
+    paint: 0x0369a1, accent: 0xf8fafc, wing: 0x0f172a, secondary: 0xe62b2d, gridSlot: 5,
     ai: aiProfile(0.75, 0.85, 0.82, 0.88, 0.045, 0.22, 10.5),
   },
   {
-    id: 'ai_7', name: 'J. Becker', short: 'BEC', number: '27', isPlayer: false, tier: 'Club',
-    paint: 0x65a30d, accent: 0x0f172a, wing: 0x0f172a, gridSlot: 6,
+    id: 'ai_7', name: 'J. Becker', short: 'BEC', number: '23', isPlayer: false, tier: 'Club',
+    // Midnight Navy / Cyan
+    paint: 0x1e3a5f, accent: 0x38bdf8, wing: 0x0f172a, secondary: 0xf8fafc, gridSlot: 6,
     ai: aiProfile(-0.9, 0.83, 0.80, 0.86, 0.052, 0.25, 10.4),
   },
   {
-    id: 'ai_8', name: 'R. Takahashi', short: 'TAK', number: '10', isPlayer: false, tier: 'Club',
-    paint: 0xf1f5f9, accent: 0xdc2626, wing: 0x1e293b, gridSlot: 7,
+    id: 'ai_8', name: 'R. Takahashi', short: 'TAK', number: '22', isPlayer: false, tier: 'Club',
+    // Championship White / Red
+    paint: 0xf1f5f9, accent: 0xdc2626, wing: 0x1e293b, secondary: 0x0f172a, gridSlot: 7,
     ai: aiProfile(1.05, 0.81, 0.78, 0.84, 0.058, 0.26, 10.3),
   },
   {
-    id: 'ai_9', name: 'N. Petrov', short: 'PET', number: '31', isPlayer: false, tier: 'Club',
-    paint: 0x0284c7, accent: 0xf8fafc, wing: 0x0f172a, gridSlot: 8,
+    id: 'ai_9', name: 'N. Petrov', short: 'PET', number: '27', isPlayer: false, tier: 'Club',
+    // Emerald Carbon / Bright Mint
+    paint: 0x047857, accent: 0x34d399, wing: 0x0f172a, secondary: 0xf8fafc, gridSlot: 8,
     ai: aiProfile(-1.15, 0.79, 0.75, 0.82, 0.068, 0.28, 10.2),
   },
   {
     id: 'ai_10', name: 'T. Okafor', short: 'OKA', number: '77', isPlayer: false, tier: 'Rookie',
-    paint: 0xb45309, accent: 0x1e293b, wing: 0x0f172a, gridSlot: 9,
+    // Gunmetal Slate / Gold
+    paint: 0x334155, accent: 0xf59e0b, wing: 0x0f172a, secondary: 0xf8fafc, gridSlot: 9,
     ai: aiProfile(1.3, 0.76, 0.72, 0.79, 0.082, 0.30, 10.0),
   },
   {
     id: 'ai_11', name: 'K. Sato', short: 'SAT', number: '88', isPlayer: false, tier: 'Rookie',
-    paint: 0xbe185d, accent: 0xf8fafc, wing: 0x1e293b, gridSlot: 10,
+    // Gulf Racing Heritage — Powder Blue / Racing Orange (sits right next to player on grid!)
+    paint: 0x38bdf8, accent: 0xf97316, wing: 0x0f172a, secondary: 0xf8fafc, gridSlot: 10,
     ai: aiProfile(-1.4, 0.73, 0.69, 0.76, 0.095, 0.33, 9.8),
   },
 ];

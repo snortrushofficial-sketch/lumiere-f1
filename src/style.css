@@ -1131,3 +1131,105 @@ html, body {
   .weather-swatch { height: 28px; }
   .weather-grid { margin-bottom: 10px; }
 }
+
+/* Right-thumb quick CAM + DRS buttons tucked directly above BRAKE/GAS */
+.touch-right-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: calc(9px * var(--btn-scale));
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.right-quick-row {
+  display: flex;
+  gap: calc(9px * var(--btn-scale));
+  align-items: center;
+  pointer-events: auto;
+  touch-action: none;
+}
+
+.quick-btn {
+  appearance: none;
+  border: 2px solid rgba(255, 255, 255, 0.45);
+  border-radius: calc(14px * var(--btn-scale));
+  padding: calc(7px * var(--btn-scale)) calc(16px * var(--btn-scale));
+  min-width: calc(68px * var(--btn-scale));
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: calc(0.95rem * var(--btn-scale));
+  letter-spacing: 0.08em;
+  color: #f8fafc;
+  background: rgba(15, 23, 42, 0.56);
+  cursor: pointer;
+  touch-action: none;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.28);
+}
+
+.quick-btn:active, .quick-btn.pressed {
+  transform: scale(0.92);
+}
+
+.cam-quick-btn {
+  background: rgba(15, 23, 42, 0.62);
+  border-color: rgba(248, 250, 252, 0.55);
+}
+
+.drs-quick-btn.drs-off {
+  opacity: 0.48;
+  background: rgba(15, 23, 42, 0.45);
+  border-color: rgba(148, 163, 184, 0.45);
+}
+
+.drs-quick-btn.drs-ready {
+  opacity: 1;
+  background: rgba(22, 163, 74, 0.88);
+  border-color: #bbf7d0;
+  color: #ffffff;
+  box-shadow: 0 0 18px rgba(34, 197, 94, 0.72);
+}
+
+.drs-quick-btn.drs-active {
+  opacity: 1;
+  background: rgba(6, 182, 212, 0.96);
+  border-color: #ffffff;
+  color: #ffffff;
+  box-shadow: 0 0 22px rgba(6, 182, 212, 0.9);
+}
+
+.drs-quick-btn.drs-cool {
+  opacity: 0.68;
+  background: rgba(217, 119, 6, 0.58);
+  border-color: rgba(253, 224, 71, 0.65);
+}
+
+/* Compact DRS HUD Badge on Speed Card */
+.drs-badge {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 0.78rem;
+  letter-spacing: 0.08em;
+  padding: 3px 7px;
+  border-radius: 7px;
+  line-height: 1;
+  border: 1px solid transparent;
+}
+.drs-badge.drs-off { background: rgba(15, 23, 42, 0.12); color: #64748b; }
+.drs-badge.drs-ready { background: #16a34a; color: #ffffff; border-color: #86efac; }
+.drs-badge.drs-active { background: #0891b2; color: #ffffff; border-color: #67e8f9; }
+.drs-badge.drs-cool { background: #f59e0b; color: #0f172a; }
+
+/* Minimap tuned crisp and clear above left controls without touching grandstand top */
+.minimap-canvas {
+  position: fixed;
+  left: max(12px, env(safe-area-inset-left));
+  top: clamp(54px, 17vh, 76px);
+  width: clamp(106px, 13.8vw, 134px);
+  height: clamp(106px, 13.8vw, 134px);
+  background: rgba(15, 23, 42, 0.14);
+  border-radius: 14px;
+  pointer-events: none;
+  z-index: 22;
+}
+

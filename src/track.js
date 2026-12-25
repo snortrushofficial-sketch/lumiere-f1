@@ -161,6 +161,30 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
     }
   }
 
+  // Mark 2 clear straight-line DRS zones on every circuit:
+  // Zone 1: Main Start/Finish straight (after final corner exit)
+  // Zone 2: Longest straight run in the middle half of the lap (frac 0.30..0.78)
+  const drsZones = [];
+  function markDrsZone(startIdx, lenSteps, label) {
+    const endIdx = (startIdx + lenSteps) % NUM_SAMPLES;
+    for (let k = 0; k <= lenSteps; k++) {
+      samples[(startIdx + k) % NUM_SAMPLES].isDrsZone = true;
+    }
+    drsZones.push({ startIdx, endIdx, startFrac: startIdx / NUM_SAMPLES, endFrac: endIdx / NUM_SAMPLES, label });
+  }
+  // Zone 1: main straight
+  markDrsZone(2, Math.round(145 / ds), 'DRS 1');
+  // Zone 2: find straightest window in second half of circuit
+  let bestMidStart = Math.round(NUM_SAMPLES * 0.45);
+  let bestMidCurv = Infinity;
+  const midWin = Math.round(165 / ds);
+  for (let i = Math.round(NUM_SAMPLES * 0.28); i < Math.round(NUM_SAMPLES * 0.72); i += 4) {
+    let sum = 0;
+    for (let k = 0; k < midWin; k++) sum += samples[(i + k) % NUM_SAMPLES].absCurvature;
+    if (sum < bestMidCurv) { bestMidCurv = sum; bestMidStart = i; }
+  }
+  markDrsZone(bestMidStart, midWin, 'DRS 2');
+
   function distanceToCenterline(x, z) {
     let bestSq = Infinity;
     for (let i = 0; i < NUM_SAMPLES; i += 2) {
@@ -215,7 +239,7 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
   const maxAniso = isLowGfx ? 1 : 4;
 
   const isSoleil = trackDef.id === 'soleil';
-  const asphaltDiff = getCachedTex(texLoader, '/textures/pbr/asphalt_diff.jpg', 1, 1, true, maxAniso);
+  const asphaltDiff = getCachedTex(texLoader, '/textures/pbr/asphalt_rich.jpg', 1, 1, true, maxAniso);
   const asphaltNor = isLowGfx ? null : getCachedTex(texLoader, '/textures/pbr/asphalt_nor.jpg', 1, 1, false, maxAniso);
   const asphaltRough = isLowGfx ? null : getCachedTex(texLoader, '/textures/pbr/asphalt_rough.jpg', 1, 1, false, maxAniso);
 
@@ -223,15 +247,15 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
   const grassNor = isLowGfx ? null : getCachedTex(texLoader, '/textures/pbr/grass_nor.jpg', 1, 1, false, maxAniso);
   const grassRough = isLowGfx ? null : getCachedTex(texLoader, '/textures/pbr/grass_rough.jpg', 1, 1, false, maxAniso);
 
-  const hillDiff = getCachedTex(texLoader, isSoleil ? '/textures/pbr/hill_rock_diff.jpg' : '/textures/hill_diff.jpg', isSoleil ? 36 : 54, isSoleil ? 36 : 54, true, maxAniso);
-  const hillNor = isLowGfx ? null : getCachedTex(texLoader, isSoleil ? '/textures/pbr/hill_rock_nor.jpg' : '/textures/pbr/aerial_rock_nor.jpg', isSoleil ? 36 : 54, isSoleil ? 36 : 54, false, maxAniso);
-  const hillRough = isLowGfx ? null : getCachedTex(texLoader, isSoleil ? '/textures/pbr/hill_rock_rough.jpg' : '/textures/pbr/aerial_rock_rough.jpg', isSoleil ? 36 : 54, isSoleil ? 36 : 54, false, maxAniso);
+  const hillDiff = getCachedTex(texLoader, isSoleil ? '/textures/pbr/hill_rock_diff.jpg' : '/textures/hill_diff.jpg', isSoleil ? 44 : 58, isSoleil ? 44 : 58, true, maxAniso);
+  const hillNor = isLowGfx ? null : getCachedTex(texLoader, isSoleil ? '/textures/pbr/hill_rock_nor.jpg' : '/textures/pbr/aerial_rock_nor.jpg', isSoleil ? 44 : 58, isSoleil ? 44 : 58, false, maxAniso);
+  const hillRough = isLowGfx ? null : getCachedTex(texLoader, isSoleil ? '/textures/pbr/hill_rock_rough.jpg' : '/textures/pbr/aerial_rock_rough.jpg', isSoleil ? 44 : 58, isSoleil ? 44 : 58, false, maxAniso);
 
   const gravelDiff = getCachedTex(texLoader, '/textures/gravel_diff.jpg', 1, 1, true, maxAniso);
   const gravelNor = isLowGfx ? null : getCachedTex(texLoader, '/textures/pbr/gravel_nor.jpg', 1, 1, false, maxAniso);
   const gravelRough = isLowGfx ? null : getCachedTex(texLoader, '/textures/pbr/gravel_rough.jpg', 1, 1, false, maxAniso);
 
-  const kerbTex = getCachedTex(texLoader, '/textures/kerb_red_white.jpg', 1, 1, true, maxAniso);
+  const kerbTex = getCachedTex(texLoader, '/textures/kerb_worn.jpg', 1, 1, true, maxAniso);
   const kerbNor = isLowGfx ? null : getCachedTex(texLoader, '/textures/pbr/kerb_nor.jpg', 1, 1, false, maxAniso);
   const kerbRough = isLowGfx ? null : getCachedTex(texLoader, '/textures/pbr/kerb_rough.jpg', 1, 1, false, maxAniso);
 
@@ -243,25 +267,58 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
   const metalNor = isLowGfx ? null : getCachedTex(texLoader, '/textures/pbr/metal_nor.jpg', 2, 1, false, maxAniso);
   const metalRough = isLowGfx ? null : getCachedTex(texLoader, '/textures/pbr/metal_rough.jpg', 2, 1, false, maxAniso);
 
-  const crowdTex = getCachedTex(texLoader, '/textures/crowd_photo.jpg', 3, 1, true, 2);
-  const pitTex = getCachedTex(texLoader, '/textures/concrete_pit.jpg', 2, 1, true, 2);
+  const crowdTex = getCachedTex(texLoader, '/textures/crowd_real.jpg', 3, 1, true, maxAniso);
+  const pitTex = getCachedTex(texLoader, '/textures/pit_real.jpg', 2, 1, true, maxAniso);
   const treeTex = getCachedTex(texLoader, trackDef.treeTex, 1, 1, true, 2);
   const bushTex = getCachedTex(texLoader, '/textures/pbr/bush_sage.png', 1, 1, true, 2);
+  const tuftTex = getCachedTex(texLoader, '/textures/pbr/grass_tuft.png', 1, 1, true, 2);
 
   const trackGroup = new THREE.Group();
   trackGroup.name = 'track_world';
 
-  // Low GFX fallback sky sphere (Standard mode renders REAL Poly Haven HDRI clouds directly!)
-  if (isLowGfx) {
-    const skyTex = getCachedTex(texLoader, weatherDef.skyTex, 1, 1, true, 1);
-    const skyGeo = new THREE.SphereGeometry(1050, 24, 12);
-    const skyMat = new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, depthWrite: false, fog: false });
-    trackGroup.add(new THREE.Mesh(skyGeo, skyMat));
+  // --- 1. Real Photographic Cloud Sky Dome (ALL weathers & quality modes — ZERO flat colour skies!) ---
+  const skyTex = getCachedTex(texLoader, weatherDef.skyTex, 1, 1, true, 2);
+  const skyGeo = new THREE.SphereGeometry(1120, 32, 18);
+  const skyMat = new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, depthWrite: false, fog: false });
+  const skyDome = new THREE.Mesh(skyGeo, skyMat);
+  skyDome.position.set(-220, -40, 40);
+  skyDome.name = 'cloud_sky_dome';
+  trackGroup.add(skyDome);
+
+  // Visible glowing sun disc + atmospheric halo in Sunny & Sunset!
+  if (weatherDef.id === 'sunny' || weatherDef.id === 'sunset') {
+    const isSet = weatherDef.id === 'sunset';
+    const sunSpriteCanvas = document.createElement('canvas');
+    sunSpriteCanvas.width = 256; sunSpriteCanvas.height = 256;
+    const sctx = sunSpriteCanvas.getContext('2d');
+    const sg = sctx.createRadialGradient(128, 128, 6, 128, 128, 124);
+    if (isSet) {
+      sg.addColorStop(0.0, 'rgba(255, 250, 224, 1.0)');
+      sg.addColorStop(0.14, 'rgba(255, 200, 120, 0.92)');
+      sg.addColorStop(0.36, 'rgba(255, 130, 56, 0.42)');
+      sg.addColorStop(1.0, 'rgba(255, 110, 40, 0.0)');
+    } else {
+      sg.addColorStop(0.0, 'rgba(255, 255, 240, 1.0)');
+      sg.addColorStop(0.16, 'rgba(255, 245, 210, 0.65)');
+      sg.addColorStop(0.45, 'rgba(255, 235, 185, 0.16)');
+      sg.addColorStop(1.0, 'rgba(255, 235, 185, 0.0)');
+    }
+    sctx.fillStyle = sg;
+    sctx.fillRect(0, 0, 256, 256);
+    const sunSprite = new THREE.Sprite(new THREE.SpriteMaterial({
+      map: new THREE.CanvasTexture(sunSpriteCanvas),
+      transparent: true, depthWrite: false, fog: false, blending: THREE.AdditiveBlending,
+    }));
+    const sp = weatherDef.sunPos;
+    const dir = new THREE.Vector3(sp[0], sp[1], sp[2]).normalize();
+    sunSprite.position.set(-220 + dir.x * 980, dir.y * 980, 40 + dir.z * 980);
+    sunSprite.scale.set(isSet ? 340 : 210, isSet ? 340 : 210, 1);
+    trackGroup.add(sunSprite);
   }
 
-  // --- 2. PBR Textured Rolling Hills & Distant Canyon Peaks ---
-  const terrainSize = 2000;
-  const terrainSegs = isLowGfx ? 44 : 76;
+  // --- 2. Sharp Ridged PBR Mountains & Layered Distant Alpine/Canyon Ranges ---
+  const terrainSize = 2100;
+  const terrainSegs = isLowGfx ? 52 : 96;
   const terrainGeo = new THREE.PlaneGeometry(terrainSize, terrainSize, terrainSegs, terrainSegs);
   terrainGeo.rotateX(-Math.PI / 2);
   const tPos = terrainGeo.attributes.position;
@@ -270,24 +327,33 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
   const colMeadow = new THREE.Color(trackDef.hillPalette.meadow);
   const colMoss = new THREE.Color(trackDef.hillPalette.moss);
   const colRock = new THREE.Color(trackDef.hillPalette.rock);
+  const colDarkCliff = new THREE.Color(isSoleil ? 0x56463b : 0x4c5358);
+  const colSnow = new THREE.Color(0xeef2f6);
   const cTmp = new THREE.Color();
 
-  const elevAmp = trackDef.id === 'verde' ? 0.56 : trackDef.id === 'silvercrest' ? 0.90 : 1.18;
+  // Sharp ridged multifractal wave (gives real craggy ridges instead of soft sine blobs!)
+  function ridged(v) {
+    const r = 1.0 - Math.abs(Math.sin(v));
+    return r * r;
+  }
+
+  const elevAmp = trackDef.id === 'verde' ? 0.62 : trackDef.id === 'silvercrest' ? 0.96 : 1.32;
   function terrainHeight(wx, wz, trackY, dist) {
     if (dist < 32) return trackY - 0.55;
     const onPad =
       (wx > 12 && wx < 66 && wz > -128 && wz < 68) ||
       (wx < -12 && wx > -56 && wz > -128 && wz < 48);
     if (onPad) return trackY - 0.35;
-    const closeRise = THREE.MathUtils.smoothstep(dist, 32, 108);
-    const farRise = THREE.MathUtils.smoothstep(dist, 95, 310);
-    const ridge =
-      Math.sin(wx * 0.0095 + 0.6) * Math.cos(wz * 0.0082) * 30 * elevAmp +
-      Math.sin((wx - wz) * 0.0062) * 24 * elevAmp +
-      Math.sin(wx * 0.025 + wz * 0.019) * 6.5;
-    const peak = Math.pow(Math.max(0, Math.sin(wx * 0.0038 + wz * 0.0029 + 1.1)), 2) * 95 * farRise * elevAmp;
-    const sideSlope = (closeRise * 24 + farRise * 34 + Math.max(0, dist - 220) * 0.095) * elevAmp;
-    return trackY - 0.55 + Math.max(-2.0, sideSlope * 0.68 + ridge * closeRise + peak);
+    const closeRise = THREE.MathUtils.smoothstep(dist, 32, 118);
+    const farRise = THREE.MathUtils.smoothstep(dist, 92, 340);
+    const r1 = ridged(wx * 0.0056 + wz * 0.0029 + 0.5);
+    const r2 = ridged(wx * 0.0094 - wz * 0.0072 + 1.9);
+    const r3 = ridged(wx * 0.019 + wz * 0.015 + 0.8);
+    const crag = (r1 * 56 + r2 * 34 + r3 * 13) * elevAmp;
+    const massif = Math.pow(ridged(wx * 0.0027 - wz * 0.0022 + 0.7), 1.6) * 142 * farRise * elevAmp;
+    const gully = Math.sin(wx * 0.032 + wz * 0.024) * 4.5 * closeRise;
+    const baseSlope = (closeRise * 18 + farRise * 28 + Math.max(0, dist - 260) * 0.11) * elevAmp;
+    return trackY - 0.55 + Math.max(-2.0, baseSlope * 0.62 + crag * closeRise * 0.78 + massif + gully);
   }
 
   for (let i = 0; i < tPos.count; i++) {
@@ -299,11 +365,23 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
     const y = terrainHeight(wx, wz, sample.pos.y, dist);
     tPos.setY(i, y);
 
-    const patch = 0.5 + 0.5 * Math.sin(wx * 0.018) * Math.cos(wz * 0.015);
+    const hRel = y - sample.pos.y;
+    const patch = 0.5 + 0.5 * Math.sin(wx * 0.019) * Math.cos(wz * 0.015);
     cTmp.copy(colLush).lerp(colMeadow, patch * 0.45);
     cTmp.lerp(colMoss, (0.5 + 0.5 * Math.cos((wx + wz) * 0.013)) * 0.28);
-    const rockMix = THREE.MathUtils.smoothstep(y - sample.pos.y, 14, 48);
-    cTmp.lerp(colRock, rockMix * 0.68);
+    const rockMix = THREE.MathUtils.smoothstep(hRel, 16, 56);
+    cTmp.lerp(colRock, rockMix * 0.76);
+    // Dark rocky cliff bands along steeper ridges
+    const cliffNoise = ridged(wx * 0.014 - wz * 0.011 + 2.1);
+    if (hRel > 22 && cliffNoise > 0.55) {
+      cTmp.lerp(colDarkCliff, (cliffNoise - 0.55) * 1.4);
+    }
+    // Crisp natural snow dusting on highest peaks (alpine Soleil & distant Silvercrest!)
+    if (isSoleil || trackDef.id === 'silvercrest') {
+      const snowStart = isSoleil ? 102 : 118;
+      const snowMix = THREE.MathUtils.smoothstep(hRel, snowStart, snowStart + 44);
+      if (snowMix > 0) cTmp.lerp(colSnow, snowMix * (0.72 + 0.25 * patch));
+    }
     tColors[i * 3] = cTmp.r;
     tColors[i * 3 + 1] = cTmp.g;
     tColors[i * 3 + 2] = cTmp.b;
@@ -315,7 +393,7 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
     : new THREE.MeshStandardMaterial({
         map: hillDiff,
         normalMap: hillNor,
-        normalScale: new THREE.Vector2(1.15, 1.15),
+        normalScale: new THREE.Vector2(1.45, 1.45),
         roughnessMap: hillRough,
         roughness: 0.94,
         metalness: 0.02,
@@ -326,6 +404,45 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
   terrain.receiveShadow = !isLowGfx;
   terrain.name = 'terrain';
   trackGroup.add(terrain);
+
+  // Outer layered distant mountain silhouette range (1 draw call — atmospheric depth, zero pyramid spikes!)
+  {
+    const ringSegs = 160;
+    const innerR = 820;
+    const rPos = [], rNor = [], rCol = [], rIdx = [];
+    const hazeBase = new THREE.Color(weatherDef.fogHex).lerp(colDarkCliff, 0.24);
+    const hazePeak = new THREE.Color(weatherDef.fogHex).lerp(colRock, 0.28).lerp(colSnow, isSoleil ? 0.22 : 0.08);
+    for (let i = 0; i <= ringSegs; i++) {
+      const ang = (i / ringSegs) * Math.PI * 2;
+      const rad = innerR + Math.sin(ang * 4.0) * 55;
+      const rx = -220 + Math.cos(ang) * rad;
+      const rz = 40 + Math.sin(ang) * rad;
+      const h1 = 0.5 + 0.5 * Math.sin(ang * 5.0 + 0.4);
+      const h2 = 0.5 + 0.5 * Math.cos(ang * 11.0 + 1.9);
+      const h3 = 0.5 + 0.5 * Math.sin(ang * 21.0 + 0.8);
+      const pk = (h1 * 68 + h2 * 38 + h3 * 16) * (trackDef.id === 'verde' ? 0.48 : 0.85);
+      const topH = 38 + pk;
+      rPos.push(rx, -20, rz, rx, topH, rz);
+      const nx = -Math.cos(ang), nz = -Math.sin(ang);
+      rNor.push(nx, 0.2, nz, nx, 0.45, nz);
+      rCol.push(hazeBase.r, hazeBase.g, hazeBase.b, hazePeak.r, hazePeak.g, hazePeak.b);
+      if (i < ringSegs) {
+        const b = i * 2;
+        rIdx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2);
+      }
+    }
+    const rGeo = new THREE.BufferGeometry();
+    rGeo.setAttribute('position', new THREE.Float32BufferAttribute(rPos, 3));
+    rGeo.setAttribute('normal', new THREE.Float32BufferAttribute(rNor, 3));
+    rGeo.setAttribute('color', new THREE.Float32BufferAttribute(rCol, 3));
+    rGeo.setIndex(rIdx);
+    const rMesh = new THREE.Mesh(
+      rGeo,
+      new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide, fog: true })
+    );
+    rMesh.name = 'distant_mountain_ring';
+    trackGroup.add(rMesh);
+  }
 
   function buildRibbon(leftOffsetFn, rightOffsetFn, yOffset, uScale, vTileMeters, mat, name, receiveShadow = true) {
     const positions = [], normals = [], uvs = [], indices = [];
@@ -359,43 +476,101 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
     return mesh;
   }
 
-  // --- 3. Full PBR Asphalt (Poly Haven asphalt_02 diff + nor + rough; wet HDRI mirror sheen in Rain!) ---
+  // --- 3. Full PBR Asphalt (rich high-contrast aggregate; wet sky-mirror sheen in Rain!) ---
   const halfW = TRACK_WIDTH * 0.5;
   const isWet = weatherDef.isWet;
   const roadMat = isLowGfx
-    ? new THREE.MeshLambertMaterial({ map: asphaltDiff, color: isWet ? 0xaab4c0 : 0xffffff })
+    ? new THREE.MeshLambertMaterial({ map: asphaltDiff, color: isWet ? 0x7b8794 : 0xffffff })
     : new THREE.MeshStandardMaterial({
         map: asphaltDiff,
         normalMap: asphaltNor,
-        normalScale: new THREE.Vector2(isWet ? 0.35 : 0.85, isWet ? 0.35 : 0.85),
+        normalScale: new THREE.Vector2(isWet ? 0.25 : 1.05, isWet ? 0.25 : 1.05),
         roughnessMap: isWet ? null : asphaltRough,
-        roughness: isWet ? 0.16 : 0.88,
-        metalness: isWet ? 0.35 : 0.04,
-        envMapIntensity: isWet ? 1.55 : 0.65,
-        color: isWet ? 0x9aa4b2 : 0xd8d6d0,
+        roughness: isWet ? 0.09 : 0.86,
+        metalness: isWet ? 0.48 : 0.05,
+        envMapIntensity: isWet ? 2.35 : 0.72,
+        color: isWet ? 0x6f7c8a : 0xd0cec8,
       });
-  trackGroup.add(buildRibbon(halfW, -halfW, 0.0, 2.2, 6.2, roadMat, 'track_asphalt', true));
+  trackGroup.add(buildRibbon(halfW, -halfW, 0.0, 2.5, 5.4, roadMat, 'track_asphalt', true));
 
-  // Rubbered racing groove ribbon
+  // Rubbered racing groove ribbon (stronger dark rubbered twin-track contrast!)
   const grooveCanvas = document.createElement('canvas');
-  grooveCanvas.width = 64;
+  grooveCanvas.width = 128;
   grooveCanvas.height = 16;
   const gctx = grooveCanvas.getContext('2d');
-  const gGrad = gctx.createLinearGradient(0, 0, 64, 0);
-  gGrad.addColorStop(0, 'rgba(15,20,28,0)');
-  gGrad.addColorStop(0.28, 'rgba(15,20,28,0.28)');
-  gGrad.addColorStop(0.5, 'rgba(15,20,28,0.12)');
-  gGrad.addColorStop(0.72, 'rgba(15,20,28,0.28)');
-  gGrad.addColorStop(1, 'rgba(15,20,28,0)');
+  const gGrad = gctx.createLinearGradient(0, 0, 128, 0);
+  gGrad.addColorStop(0.0, 'rgba(12,15,20,0)');
+  gGrad.addColorStop(0.24, 'rgba(12,15,20,0.44)');
+  gGrad.addColorStop(0.42, 'rgba(12,15,20,0.16)');
+  gGrad.addColorStop(0.58, 'rgba(12,15,20,0.16)');
+  gGrad.addColorStop(0.76, 'rgba(12,15,20,0.44)');
+  gGrad.addColorStop(1.0, 'rgba(12,15,20,0)');
   gctx.fillStyle = gGrad;
-  gctx.fillRect(0, 0, 64, 16);
+  gctx.fillRect(0, 0, 128, 16);
   const grooveMat = new THREE.MeshBasicMaterial({
     map: new THREE.CanvasTexture(grooveCanvas),
     transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1,
   });
   trackGroup.add(
-    buildRibbon((s) => s.racingOffset + 2.4, (s) => s.racingOffset - 2.4, 0.012, 1, 20, grooveMat, 'racing_groove', false)
+    buildRibbon((s) => s.racingOffset + 2.7, (s) => s.racingOffset - 2.7, 0.013, 1, 18, grooveMat, 'racing_groove', false)
   );
+
+  // Corner braking & apex tyre skid marks (automatically laid along every corner zone!)
+  {
+    const skCanvas = document.createElement('canvas');
+    skCanvas.width = 64; skCanvas.height = 16;
+    const skCtx = skCanvas.getContext('2d');
+    skCtx.fillStyle = 'rgba(10,12,16,0.52)';
+    skCtx.fillRect(10, 0, 9, 16);
+    skCtx.fillRect(45, 0, 9, 16);
+    const skMat = new THREE.MeshBasicMaterial({
+      map: new THREE.CanvasTexture(skCanvas),
+      transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2,
+    });
+    const skPos = [], skNor = [], skUv = [], skIdx = [];
+    for (let i = 0; i < NUM_SAMPLES; i++) {
+      const s0 = samples[i], s1 = samples[(i + 1) % NUM_SAMPLES];
+      const nextCorner = samples[(i + 6) % NUM_SAMPLES].isCorner;
+      if (!s0.isCorner && !nextCorner) continue;
+      const off0 = s0.racingOffset * 0.92;
+      const off1 = s1.racingOffset * 0.92;
+      const p0l = new THREE.Vector3().copy(s0.pos).addScaledVector(s0.left, off0 + 1.15);
+      const p0r = new THREE.Vector3().copy(s0.pos).addScaledVector(s0.left, off0 - 1.15);
+      const p1l = new THREE.Vector3().copy(s1.pos).addScaledVector(s1.left, off1 + 1.15);
+      const p1r = new THREE.Vector3().copy(s1.pos).addScaledVector(s1.left, off1 - 1.15);
+      const idx = skPos.length / 3;
+      skPos.push(p0l.x, p0l.y + 0.017, p0l.z, p0r.x, p0r.y + 0.017, p0r.z, p1l.x, p1l.y + 0.017, p1l.z, p1r.x, p1r.y + 0.017, p1r.z);
+      skNor.push(0, 1, 0, 0, 1, 0, 0, 1, 0, 0, 1, 0);
+      skUv.push(0, 0, 1, 0, 0, 1, 1, 1);
+      skIdx.push(idx, idx + 1, idx + 2, idx + 1, idx + 3, idx + 2);
+    }
+    const skGeo = new THREE.BufferGeometry();
+    skGeo.setAttribute('position', new THREE.Float32BufferAttribute(skPos, 3));
+    skGeo.setAttribute('normal', new THREE.Float32BufferAttribute(skNor, 3));
+    skGeo.setAttribute('uv', new THREE.Float32BufferAttribute(skUv, 2));
+    skGeo.setIndex(skIdx);
+    trackGroup.add(new THREE.Mesh(skGeo, skMat));
+  }
+
+  // Painted DRS Zone Start/End bars & green-trimmed trackside DRS boards
+  const drsBoardTex = buildBoardTexture('DRS', '#065f46', '#ecfdf5', '#22c55e');
+  const drsLineMat = new THREE.MeshBasicMaterial({ color: 0x22c55e, polygonOffset: true, polygonOffsetFactor: -2 });
+  const drsBoardGeo = new THREE.PlaneGeometry(4.6, 1.35);
+  const drsBoardMat = new THREE.MeshBasicMaterial({ map: drsBoardTex, side: THREE.DoubleSide });
+  for (const dz of drsZones) {
+    const sStart = samples[dz.startIdx];
+    const bar = new THREE.Mesh(new THREE.PlaneGeometry(TRACK_WIDTH - 1.2, 0.42), drsLineMat);
+    bar.rotation.x = -Math.PI / 2;
+    bar.rotation.z = Math.atan2(sStart.flatTan.x, sStart.flatTan.z);
+    bar.position.set(sStart.pos.x, sStart.pos.y + 0.024, sStart.pos.z);
+    trackGroup.add(bar);
+    // DRS signpost board beside right edge of straight
+    const brd = new THREE.Mesh(drsBoardGeo, drsBoardMat);
+    brd.position.copy(sStart.pos).addScaledVector(sStart.left, -(halfW + KERB_WIDTH + RUNOFF_WIDTH + 0.85));
+    brd.position.y += 2.3;
+    brd.lookAt(sStart.pos.x - sStart.flatTan.x * 20, sStart.pos.y + 2.3, sStart.pos.z - sStart.flatTan.z * 20);
+    trackGroup.add(brd);
+  }
 
   // --- 4. Full PBR Grass Verges + Gravel Traps in Hairpins ---
   const grassVergeMat = isLowGfx
@@ -524,7 +699,11 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
   const gridSlots = [];
   const gridBarGeo = new THREE.PlaneGeometry(2.6, 0.16);
   gridBarGeo.rotateX(-Math.PI / 2);
-  const gridInst = new THREE.InstancedMesh(gridBarGeo, new THREE.MeshBasicMaterial({ color: 0xf8fafc }), 12);
+  const gridSideGeo = new THREE.PlaneGeometry(0.14, 1.35);
+  gridSideGeo.rotateX(-Math.PI / 2);
+  const gridMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc, polygonOffset: true, polygonOffsetFactor: -2 });
+  const gridInst = new THREE.InstancedMesh(gridBarGeo, gridMat, 12);
+  const gridSidesInst = new THREE.InstancedMesh(gridSideGeo, gridMat, 24);
   const gDummy = new THREE.Object3D();
   for (let i = 0; i < 12; i++) {
     const gx = i % 2 === 0 ? -3.3 : 3.3;
@@ -533,9 +712,17 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
     gDummy.position.set(gx, 0.028, gz + 2.8);
     gDummy.updateMatrix();
     gridInst.setMatrixAt(i, gDummy.matrix);
+    // U-shaped left & right box return lines
+    gDummy.position.set(gx - 1.23, 0.028, gz + 2.18);
+    gDummy.updateMatrix();
+    gridSidesInst.setMatrixAt(i * 2, gDummy.matrix);
+    gDummy.position.set(gx + 1.23, 0.028, gz + 2.18);
+    gDummy.updateMatrix();
+    gridSidesInst.setMatrixAt(i * 2 + 1, gDummy.matrix);
   }
   gridInst.instanceMatrix.needsUpdate = true;
-  trackGroup.add(gridInst);
+  gridSidesInst.instanceMatrix.needsUpdate = true;
+  trackGroup.add(gridInst, gridSidesInst);
 
   // --- 7. Full PBR Corrugated Steel Armco Barriers + Tension-Cable Catch Fence ---
   const barrierOffset = halfW + KERB_WIDTH + RUNOFF_WIDTH + 0.5;
@@ -704,31 +891,74 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
   const deckGeo = new THREE.PlaneGeometry(128, 12.2); deckGeo.rotateY(-Math.PI / 2);
   const crowdDeck = new THREE.Mesh(deckGeo, new THREE.MeshLambertMaterial({ map: crowdTex }));
   crowdDeck.rotation.z = -0.36; crowdDeck.position.set(standX - 1.2, 7.6, -32); standGroup.add(crowdDeck);
+
+  // Soft roof-overhang shadow gradient band draped cleanly across upper crowd rows
+  {
+    const shC = document.createElement('canvas'); shC.width = 16; shC.height = 128;
+    const shX = shC.getContext('2d');
+    const sg = shX.createLinearGradient(0, 0, 0, 128);
+    sg.addColorStop(0.0, 'rgba(10,14,20,0.68)');
+    sg.addColorStop(0.45, 'rgba(10,14,20,0.28)');
+    sg.addColorStop(1.0, 'rgba(10,14,20,0.0)');
+    shX.fillStyle = sg; shX.fillRect(0, 0, 16, 128);
+    const shDeck = new THREE.Mesh(
+      deckGeo,
+      new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(shC), transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 })
+    );
+    shDeck.rotation.z = -0.36; shDeck.position.set(standX - 1.32, 7.62, -32);
+    standGroup.add(shDeck);
+  }
+
   const vipBox = new THREE.Mesh(new THREE.BoxGeometry(6, 3.2, 124), glassMat);
   vipBox.position.set(standX + 5.2, 12.2, -32); standGroup.add(vipBox);
-  const roof = new THREE.Mesh(new THREE.BoxGeometry(20, 0.65, 134), roofMat);
-  roof.position.set(standX - 0.6, 14.8, -32); roof.rotation.z = 0.08; standGroup.add(roof);
+  const roof = new THREE.Mesh(new THREE.BoxGeometry(21, 0.65, 134), roofMat);
+  roof.position.set(standX - 0.8, 14.8, -32); roof.rotation.z = 0.08; standGroup.add(roof);
+
+  // Structural steel roof columns (1 InstancedMesh draw call!)
+  const colGeo = new THREE.BoxGeometry(0.48, 11.4, 0.48);
+  const colInst = new THREE.InstancedMesh(colGeo, gantrySteel, 14);
+  const cDum = new THREE.Object3D();
+  for (let i = 0; i < 7; i++) {
+    const cz = -92 + i * 20;
+    cDum.position.set(standX - 4.4, 9.1, cz); cDum.updateMatrix(); colInst.setMatrixAt(i * 2, cDum.matrix);
+    cDum.position.set(standX + 6.6, 9.1, cz); cDum.updateMatrix(); colInst.setMatrixAt(i * 2 + 1, cDum.matrix);
+  }
+  colInst.instanceMatrix.needsUpdate = true;
+  standGroup.add(colInst);
+
+  // Clean fascia & lower track-facing concrete balustrade banners (pulled cleanly outward so zero z-fighting!)
   const fascia = new THREE.Mesh(
-    new THREE.PlaneGeometry(58, 1.35),
-    new THREE.MeshBasicMaterial({ map: buildBoardTexture(`${trackDef.name.toUpperCase()}`, trackDef.bannerColor, '#f8fafc', trackDef.bannerAccent) })
+    new THREE.PlaneGeometry(36, 1.45),
+    new THREE.MeshBasicMaterial({ map: buildBoardTexture(`${trackDef.name.toUpperCase()}`, trackDef.bannerColor, '#f8fafc', trackDef.bannerAccent), side: THREE.DoubleSide })
   );
-  fascia.rotation.y = -Math.PI / 2; fascia.position.set(standX - 10.65, 14.0, -32); standGroup.add(fascia);
+  fascia.rotation.y = -Math.PI / 2; fascia.position.set(standX - 11.48, 14.05, -32); standGroup.add(fascia);
+  const railBanner = new THREE.Mesh(
+    new THREE.PlaneGeometry(42, 1.4),
+    new THREE.MeshBasicMaterial({ map: buildBoardTexture('LUMIERE GRAND PRIX', '#0f172a', '#f8fafc', '#e62b2d'), side: THREE.DoubleSide })
+  );
+  railBanner.rotation.y = -Math.PI / 2; railBanner.position.set(standX - 6.18, 2.55, -32); standGroup.add(railBanner);
   trackGroup.add(standGroup);
 
+  // Modern F1 Pit Building with photorealistic open garages + upper glass windows
   const pitBuilding = new THREE.Group();
   const pitBody = new THREE.Mesh(
-    new THREE.BoxGeometry(10, 5.2, 92),
+    new THREE.BoxGeometry(10, 7.6, 102),
     isLowGfx
       ? new THREE.MeshLambertMaterial({ map: pitTex })
-      : new THREE.MeshStandardMaterial({ map: pitTex, roughnessMap: concRough, roughness: 0.78, metalness: 0.08 })
+      : new THREE.MeshStandardMaterial({ map: pitTex, roughnessMap: concRough, roughness: 0.56, metalness: 0.22, envMapIntensity: 0.9 })
   );
-  pitBody.position.set(-28.5, 2.6, -34); pitBuilding.add(pitBody);
-  const pitRoof = new THREE.Mesh(new THREE.BoxGeometry(11.5, 0.5, 94), roofMat);
-  pitRoof.position.set(-28.1, 5.45, -34); pitBuilding.add(pitRoof);
-  const tower = new THREE.Mesh(new THREE.BoxGeometry(8, 12.5, 10), concreteMat);
-  tower.position.set(-29.5, 6.25, 10); pitBuilding.add(tower);
-  const towerGlass = new THREE.Mesh(new THREE.BoxGeometry(8.3, 2.6, 10.3), glassMat);
-  towerGlass.position.set(-29.5, 10.6, 10); pitBuilding.add(towerGlass);
+  pitBody.position.set(-28.5, 3.8, -34); pitBuilding.add(pitBody);
+  const pitRoof = new THREE.Mesh(new THREE.BoxGeometry(12.2, 0.55, 104), roofMat);
+  pitRoof.position.set(-27.8, 7.85, -34); pitBuilding.add(pitRoof);
+  const pitFascia = new THREE.Mesh(
+    new THREE.PlaneGeometry(32, 1.25),
+    new THREE.MeshBasicMaterial({ map: buildBoardTexture('PIT LANE  ·  LUMIERE', '#111827', '#f8fafc', '#e62b2d'), side: THREE.DoubleSide })
+  );
+  pitFascia.rotation.y = Math.PI / 2; pitFascia.position.set(-21.45, 7.85, -34); pitBuilding.add(pitFascia);
+  const tower = new THREE.Mesh(new THREE.BoxGeometry(8, 13.8, 10), concreteMat);
+  tower.position.set(-29.5, 6.9, 20); pitBuilding.add(tower);
+  const towerGlass = new THREE.Mesh(new THREE.BoxGeometry(8.3, 3.2, 10.3), glassMat);
+  towerGlass.position.set(-29.5, 11.4, 20); pitBuilding.add(towerGlass);
   trackGroup.add(pitBuilding);
 
   // --- 10. Sponsor Boards (4 InstancedMesh draw calls!) ---
@@ -796,36 +1026,60 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
     return g;
   }
 
-  // --- 11. Photo-Textured Natural Trees (1 InstancedMesh draw call, strictly >= 25m off road!) ---
+  // --- 11. 3x+ Naturally Clustered Forest Trees (1 InstancedMesh draw call, strictly >= 23m off road!) ---
   const rand = mulberry32(trackDef.id === 'verde' ? 2222 : trackDef.id === 'silvercrest' ? 3333 : 1337);
+  // Seed 28 natural grove anchor centers around the circuit & hillside valleys
+  const groves = [];
+  for (let attempt = 0; attempt < 900 && groves.length < 28; attempt++) {
+    const gx = -720 + rand() * 1040;
+    const gz = -560 + rand() * 1200;
+    const d = distanceToCenterline(gx, gz);
+    if (d < 34 || d > 360) continue;
+    if (gx > 8 && gx < 68 && gz > -118 && gz < 62) continue;
+    if (gx < -10 && gx > -56 && gz > -104 && gz < 44) continue;
+    groves.push({ x: gx, z: gz, r: 24 + rand() * 48 });
+  }
+
   const treeCoords = [];
-  const maxTrees = isLowGfx ? 65 : 160;
-  for (let attempt = 0; attempt < 3800 && treeCoords.length < maxTrees; attempt++) {
-    const wx = -660 + rand() * 900;
-    const wz = -500 + rand() * 1100;
+  const maxTrees = isLowGfx ? 160 : 520;
+  // 70% inside organic forest groves, 30% scattered naturally along slopes!
+  for (let attempt = 0; attempt < 9000 && treeCoords.length < maxTrees; attempt++) {
+    let wx, wz;
+    if (groves.length > 0 && rand() < 0.72) {
+      const gv = groves[Math.floor(rand() * groves.length)];
+      const ang = rand() * Math.PI * 2;
+      const rad = Math.sqrt(rand()) * gv.r;
+      wx = gv.x + Math.cos(ang) * rad;
+      wz = gv.z + Math.sin(ang) * rad;
+    } else {
+      wx = -740 + rand() * 1080;
+      wz = -580 + rand() * 1240;
+    }
     const dist = distanceToCenterline(wx, wz);
-    if (dist < 25 || dist > 265) continue;
-    if (wx > 14 && wx < 58 && wz > -108 && wz < 58) continue;
-    if (wx < -14 && wx > -48 && wz > -88 && wz < 34) continue;
+    if (dist < 24 || dist > 420) continue;
+    if (wx > 12 && wx < 60 && wz > -110 && wz < 58) continue;
+    if (wx < -12 && wx > -50 && wz > -96 && wz < 40) continue;
     const wy = sampleRenderedTerrainY(wx, wz) - 0.9;
-    treeCoords.push({ x: wx, y: wy, z: wz, s: (0.78 + rand() * 0.95) * trackDef.treeScale });
+    // Don't put tall trees on snowy alpine peaks
+    if (wy > 98) continue;
+    treeCoords.push({ x: wx, y: wy, z: wz, s: (0.68 + rand() * 1.28) * trackDef.treeScale });
   }
   if (treeCoords.length > 0) {
     const trees = new THREE.InstancedMesh(
-      buildCrossCardGeo(9.6, 11.2, 5.1),
-      new THREE.MeshLambertMaterial({ map: treeTex, alphaTest: 0.30, side: THREE.DoubleSide }),
+      buildCrossCardGeo(10.2, 12.2, 5.5),
+      new THREE.MeshBasicMaterial({ map: treeTex, alphaTest: 0.30, side: THREE.DoubleSide }),
       treeCoords.length
     );
     const dummy = new THREE.Object3D();
     const tint = new THREE.Color();
     treeCoords.forEach((tc, i) => {
       dummy.position.set(tc.x, tc.y, tc.z);
-      dummy.scale.set(tc.s, tc.s, tc.s);
-      dummy.rotation.y = (i * 2.3) % (Math.PI * 2);
+      dummy.scale.set(tc.s, tc.s * (0.88 + rand() * 0.24), tc.s);
+      dummy.rotation.y = rand() * Math.PI * 2;
       dummy.updateMatrix();
       trees.setMatrixAt(i, dummy.matrix);
-      const v = 0.72 + rand() * 0.28;
-      tint.setRGB(v * 0.94, v, v * 0.88);
+      const v = weatherDef.id === 'rain' ? 0.58 + rand() * 0.22 : weatherDef.id === 'sunset' ? 0.85 + rand() * 0.25 : 0.78 + rand() * 0.28;
+      tint.setRGB(v * (weatherDef.id === 'sunset' ? 1.12 : 0.94), v * 1.04, v * (weatherDef.id === 'sunset' ? 0.72 : 0.86));
       trees.setColorAt(i, tint);
     });
     trees.instanceMatrix.needsUpdate = true;
@@ -834,23 +1088,33 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
     trackGroup.add(trees);
   }
 
-  // --- 12. Roadside & Hillside Sage/Olive Bushes (1 InstancedMesh draw call!) ---
+  // --- 12. Clustered Roadside & Hillside Sage/Olive Bushes (1 InstancedMesh draw call!) ---
   const bushCoords = [];
-  const maxBushes = isLowGfx ? 80 : 220;
-  for (let attempt = 0; attempt < 4200 && bushCoords.length < maxBushes; attempt++) {
-    const wx = -620 + rand() * 820;
-    const wz = -460 + rand() * 1020;
+  const maxBushes = isLowGfx ? 120 : 440;
+  for (let attempt = 0; attempt < 8000 && bushCoords.length < maxBushes; attempt++) {
+    let wx, wz;
+    if (groves.length > 0 && rand() < 0.45) {
+      const gv = groves[Math.floor(rand() * groves.length)];
+      const ang = rand() * Math.PI * 2;
+      const rad = gv.r * (0.65 + rand() * 0.55);
+      wx = gv.x + Math.cos(ang) * rad;
+      wz = gv.z + Math.sin(ang) * rad;
+    } else {
+      wx = -660 + rand() * 940;
+      wz = -500 + rand() * 1100;
+    }
     const dist = distanceToCenterline(wx, wz);
-    if (dist < 19.5 || dist > 170) continue;
-    if (wx > 14 && wx < 58 && wz > -108 && wz < 58) continue;
-    if (wx < -14 && wx > -48 && wz > -88 && wz < 34) continue;
+    if (dist < 19.5 || dist > 260) continue;
+    if (wx > 12 && wx < 60 && wz > -110 && wz < 58) continue;
+    if (wx < -12 && wx > -50 && wz > -96 && wz < 40) continue;
     const wy = sampleRenderedTerrainY(wx, wz) - 0.35;
-    bushCoords.push({ x: wx, y: wy, z: wz, s: 0.75 + rand() * 1.15 });
+    if (wy > 84) continue;
+    bushCoords.push({ x: wx, y: wy, z: wz, s: 0.72 + rand() * 1.45 });
   }
   if (bushCoords.length > 0) {
     const bushes = new THREE.InstancedMesh(
-      buildCrossCardGeo(3.6, 1.9, 0.8),
-      new THREE.MeshLambertMaterial({ map: bushTex, alphaTest: 0.28, side: THREE.DoubleSide }),
+      buildCrossCardGeo(3.8, 2.0, 0.82),
+      new THREE.MeshBasicMaterial({ map: bushTex, alphaTest: 0.28, side: THREE.DoubleSide }),
       bushCoords.length
     );
     const dummy = new THREE.Object3D();
@@ -858,11 +1122,11 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
     bushCoords.forEach((bc, i) => {
       dummy.position.set(bc.x, bc.y, bc.z);
       dummy.scale.set(bc.s, bc.s, bc.s);
-      dummy.rotation.y = (i * 1.7) % (Math.PI * 2);
+      dummy.rotation.y = rand() * Math.PI * 2;
       dummy.updateMatrix();
       bushes.setMatrixAt(i, dummy.matrix);
-      const v = 0.70 + rand() * 0.30;
-      tint.setRGB(v * 0.96, v, v * 0.86);
+      const v = weatherDef.id === 'rain' ? 0.58 + rand() * 0.22 : 0.76 + rand() * 0.26;
+      tint.setRGB(v * (weatherDef.id === 'sunset' ? 1.12 : 0.96), v, v * (weatherDef.id === 'sunset' ? 0.72 : 0.85));
       bushes.setColorAt(i, tint);
     });
     bushes.instanceMatrix.needsUpdate = true;
@@ -871,9 +1135,48 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
     trackGroup.add(bushes);
   }
 
+  // --- 13. Wild Meadow Grass Tuft Patches along Verges & Slopes (1 InstancedMesh draw call!) ---
+  const tuftCoords = [];
+  const maxTufts = isLowGfx ? 90 : 380;
+  for (let i = 0; i < NUM_SAMPLES && tuftCoords.length < maxTufts; i += 2) {
+    const s = samples[i];
+    if (rand() > 0.68) continue;
+    const side = rand() < 0.5 ? 1 : -1;
+    const off = barrierOffset + 1.4 + rand() * 16.0;
+    const wx = s.pos.x + s.left.x * side * off;
+    const wz = s.pos.z + s.left.z * side * off;
+    if (wx > 12 && wx < 60 && wz > -110 && wz < 58) continue;
+    if (wx < -12 && wx > -50 && wz > -96 && wz < 40) continue;
+    const wy = sampleRenderedTerrainY(wx, wz) - 0.12;
+    tuftCoords.push({ x: wx, y: wy, z: wz, s: 0.78 + rand() * 1.15 });
+  }
+  if (tuftCoords.length > 0) {
+    const tufts = new THREE.InstancedMesh(
+      buildCrossCardGeo(2.4, 1.35, 0.58),
+      new THREE.MeshBasicMaterial({ map: tuftTex, alphaTest: 0.28, side: THREE.DoubleSide }),
+      tuftCoords.length
+    );
+    const dummy = new THREE.Object3D();
+    const tint = new THREE.Color();
+    tuftCoords.forEach((tc, i) => {
+      dummy.position.set(tc.x, tc.y, tc.z);
+      dummy.scale.set(tc.s, tc.s, tc.s);
+      dummy.rotation.y = rand() * Math.PI * 2;
+      dummy.updateMatrix();
+      tufts.setMatrixAt(i, dummy.matrix);
+      const v = 0.78 + rand() * 0.24;
+      tint.setRGB(v * (isSoleil ? 1.05 : 0.94), v, v * 0.84);
+      tufts.setColorAt(i, tint);
+    });
+    tufts.instanceMatrix.needsUpdate = true;
+    if (tufts.instanceColor) tufts.instanceColor.needsUpdate = true;
+    tufts.name = 'roadside_grass_tufts';
+    trackGroup.add(tufts);
+  }
+
   scene.add(trackGroup);
   return {
-    def: trackDef, curve, samples, numSamples: NUM_SAMPLES, totalLength, ds, gridSlots, barrierOffset,
+    def: trackDef, curve, samples, numSamples: NUM_SAMPLES, totalLength, ds, gridSlots, barrierOffset, drsZones,
     findClosestSample, querySurface, distanceToCenterline,
   };
 }

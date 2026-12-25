@@ -153,5 +153,15 @@ export function computeAIInput(state, aiCfg, allCars, track, dt) {
     throttle *= 1 - mem.mistakeThrottleCut;
   }
 
-  return { throttle, brake, steer };
+  // Fair AI DRS usage: identical zone, speed, duration & cooldown rules as player!
+  const wantDrs =
+    Boolean(curSample.isDrsZone) &&
+    throttle > 0.85 &&
+    brake < 0.05 &&
+    Math.abs(steer) < 0.35 &&
+    state.speed >= CAR_SPEC.drsMinSpeedMs &&
+    !state.drsActive &&
+    (state.drsCooldownTimer || 0) <= 0;
+
+  return { throttle, brake, steer, drs: wantDrs };
 }

@@ -146,6 +146,13 @@
         </div>
         <input id="btn-size-slider" type="range" min="0.75" max="1.35" step="0.05" value="1.0" />
       </div>
+      <div class="slider-row">
+        <div class="slider-header">
+          <label for="volume-slider">Master Volume</label>
+          <span id="volume-value">80%</span>
+        </div>
+        <input id="volume-slider" type="range" min="0" max="1" step="0.05" value="0.8" />
+      </div>
       <div class="settings-toggles">
         <button id="btn-setting-gfx" class="setting-tile" type="button">
           <span class="stat-label">Quality</span>
@@ -164,7 +171,7 @@
           <strong id="setting-fps-label">On</strong>
         </button>
       </div>
-      <p class="key-hint">Keys: W/↑ Gas &middot; S/↓ Brake &middot; A/D or ←/→ Steer &middot; C Cam &middot; R Reset &middot; P Pause</p>
+      <p class="key-hint">Keys: W/↑ Gas &middot; S/↓ Brake &middot; A/D or ←/→ Steer &middot; E/Shift DRS &middot; C Cam &middot; R Reset &middot; P Pause &middot; Swipe ↑/↓ Cam</p>
     </div>
   </div>
 
@@ -207,12 +214,11 @@
           <span class="hud-label">FPS</span>
           <span id="hud-fps" class="hud-value hud-mono">60</span>
         </div>
-        <button id="btn-cam" class="hud-btn" type="button" title="Switch Camera (C)">CAM</button>
         <button id="btn-pause" class="hud-btn" type="button" title="Pause (P)">II</button>
       </div>
     </div>
 
-    <!-- Top-center compact speed & gear readout -->
+    <!-- Top-center compact speed, gear & DRS status readout -->
     <div class="hud-speed-bar">
       <div class="speed-card">
         <span id="hud-gear" class="speed-gear">N</span>
@@ -220,6 +226,7 @@
           <span id="hud-speed" class="speed-value">0</span>
           <span class="speed-unit">KM/H</span>
         </div>
+        <div id="hud-drs-badge" class="drs-badge drs-off">DRS</div>
         <div class="pedal-bars">
           <div class="pedal-bar-track"><div id="bar-brake" class="pedal-bar-fill bar-brake"></div></div>
           <div class="pedal-bar-track"><div id="bar-gas" class="pedal-bar-fill bar-gas"></div></div>
@@ -245,29 +252,35 @@
         </button>
       </div>
 
-      <div class="touch-right">
-        <button id="btn-brake" class="touch-btn pedal-btn brake-btn" type="button" aria-label="Brake">
-          <svg class="pedal-svg" viewBox="0 0 64 76" aria-hidden="true">
-            <rect x="6" y="6" width="52" height="58" rx="10" fill="none" stroke="currentColor" stroke-width="4.2"/>
-            <line x1="15" y1="20" x2="49" y2="20" stroke="currentColor" stroke-width="4.2" stroke-linecap="round"/>
-            <line x1="15" y1="33" x2="49" y2="33" stroke="currentColor" stroke-width="4.2" stroke-linecap="round"/>
-            <line x1="15" y1="46" x2="49" y2="46" stroke="currentColor" stroke-width="4.2" stroke-linecap="round"/>
-            <line x1="19" y1="56" x2="45" y2="56" stroke="currentColor" stroke-width="3.6" stroke-linecap="round"/>
-          </svg>
-          <span class="pedal-label">BRAKE</span>
-        </button>
-        <button id="btn-gas" class="touch-btn pedal-btn gas-btn" type="button" aria-label="Accelerate">
-          <svg class="pedal-svg gas-svg" viewBox="0 0 64 96" aria-hidden="true">
-            <path d="M22 6h26a8 8 0 0 1 8 8v68a8 8 0 0 1-8 8H16a8 8 0 0 1-8-8V34L22 6z" fill="none" stroke="currentColor" stroke-width="4.2" stroke-linejoin="round"/>
-            <line x1="25" y1="20" x2="47" y2="20" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
-            <line x1="18" y1="33" x2="47" y2="33" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
-            <line x1="17" y1="46" x2="47" y2="46" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
-            <line x1="17" y1="59" x2="47" y2="59" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
-            <line x1="17" y1="72" x2="47" y2="72" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
-            <line x1="20" y1="83" x2="44" y2="83" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/>
-          </svg>
-          <span class="pedal-label">GAS</span>
-        </button>
+      <div class="touch-right-wrap">
+        <div class="right-quick-row">
+          <button id="btn-cam" class="quick-btn cam-quick-btn" type="button" aria-label="Switch Camera">CAM</button>
+          <button id="btn-drs" class="quick-btn drs-quick-btn drs-off" type="button" aria-label="Activate DRS">DRS</button>
+        </div>
+        <div class="touch-right">
+          <button id="btn-brake" class="touch-btn pedal-btn brake-btn" type="button" aria-label="Brake">
+            <svg class="pedal-svg" viewBox="0 0 64 76" aria-hidden="true">
+              <rect x="6" y="6" width="52" height="58" rx="10" fill="none" stroke="currentColor" stroke-width="4.2"/>
+              <line x1="15" y1="20" x2="49" y2="20" stroke="currentColor" stroke-width="4.2" stroke-linecap="round"/>
+              <line x1="15" y1="33" x2="49" y2="33" stroke="currentColor" stroke-width="4.2" stroke-linecap="round"/>
+              <line x1="15" y1="46" x2="49" y2="46" stroke="currentColor" stroke-width="4.2" stroke-linecap="round"/>
+              <line x1="19" y1="56" x2="45" y2="56" stroke="currentColor" stroke-width="3.6" stroke-linecap="round"/>
+            </svg>
+            <span class="pedal-label">BRAKE</span>
+          </button>
+          <button id="btn-gas" class="touch-btn pedal-btn gas-btn" type="button" aria-label="Accelerate">
+            <svg class="pedal-svg gas-svg" viewBox="0 0 64 96" aria-hidden="true">
+              <path d="M22 6h26a8 8 0 0 1 8 8v68a8 8 0 0 1-8 8H16a8 8 0 0 1-8-8V34L22 6z" fill="none" stroke="currentColor" stroke-width="4.2" stroke-linejoin="round"/>
+              <line x1="25" y1="20" x2="47" y2="20" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
+              <line x1="18" y1="33" x2="47" y2="33" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
+              <line x1="17" y1="46" x2="47" y2="46" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
+              <line x1="17" y1="59" x2="47" y2="59" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
+              <line x1="17" y1="72" x2="47" y2="72" stroke="currentColor" stroke-width="4" stroke-linecap="round"/>
+              <line x1="20" y1="83" x2="44" y2="83" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/>
+            </svg>
+            <span class="pedal-label">GAS</span>
+          </button>
+        </div>
       </div>
     </div>
   </div>
@@ -341,7 +354,7 @@
           <a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener">CC0 1.0</a>
         </li>
         <li>
-          <strong>Photo-Derived Textures &amp; Audio</strong> — Daylight tarmac, sky domes, red-white kerbs, crowd, pit wall, Armco barrier, tree foliage, and biome grass textures were derived offline from the 4 Poly Haven CC0 photo sets above (no internet access in build VM). Sound is procedural Web Audio (Three.js MIT, meshoptimizer MIT).
+          <strong>Photo-Derived PBR Sets, Skies &amp; Audio</strong> — Real Poly Haven CC0 1K HDRIs (<code>kloofendal_48d_partly_cloudy_puresky</code>, <code>overcast_soil_puresky</code>, <code>qwantani_sunset_puresky</code>, <code>approaching_storm</code>) &amp; PBR texture sets (<code>asphalt_02</code>, <code>leafy_grass</code>, <code>cliff_side</code>, <code>aerial_grass_rock</code>, <code>gravel_road</code>, <code>concrete</code>, <code>corrugated_iron</code>) paired with custom-generated panoramic cloud skies, grandstand crowd, pit garage facade, weathered kerb &amp; grass tuft cutout textures. Sound is procedural Web Audio (Three.js MIT, meshoptimizer MIT).
         </li>
       </ul>
       <button id="btn-credits-close" class="btn btn-primary" type="button">CLOSE</button>

@@ -416,8 +416,58 @@ function mergeSameMatMeshes(parts, matResolver) {
   return merged;
 }
 
-// High-detail Player F1 Car Rig (merged materials, fast MeshPhongMaterial obsidian black, zero PMREM!)
-export async function createF1CarRig(driverCfg, url, isLowGfx = false) {
+// Crisp Pirelli-style sidewall ring + curved lettering texture (shared across player tyres)
+const tyreSidewallCache = new Map();
+function getTyreSidewallTexture(compoundHex = '#e62b2d', compoundLabel = 'SOFT') {
+  const key = `${compoundHex}_${compoundLabel}`;
+  if (tyreSidewallCache.has(key)) return tyreSidewallCache.get(key);
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#191c22';
+  ctx.fillRect(0, 0, 256, 256);
+
+  // Subtle concentric moulded rubber rings
+  ctx.strokeStyle = 'rgba(255,255,255,0.06)';
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.arc(128, 128, 118, 0, Math.PI * 2); ctx.stroke();
+  ctx.beginPath(); ctx.arc(128, 128, 86, 0, Math.PI * 2); ctx.stroke();
+
+  // Crisp compound colour ring (Soft Red / Wet Blue)
+  ctx.strokeStyle = compoundHex;
+  ctx.lineWidth = 10;
+  ctx.beginPath(); ctx.arc(128, 128, 104, 0, Math.PI * 2); ctx.stroke();
+
+  // Subtle sidewall branding arcs
+  ctx.save();
+  ctx.translate(128, 128);
+  ctx.fillStyle = compoundHex;
+  ctx.font = '800 18px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  const labels = ['L-ZERO', compoundLabel, 'LUMIERE', compoundLabel];
+  for (let i = 0; i < 4; i++) {
+    ctx.save();
+    ctx.rotate((i * Math.PI) / 2);
+    ctx.fillText(labels[i], 0, -104);
+    ctx.restore();
+  }
+  ctx.restore();
+
+  // Cut crisp transparent center hole so the real 3D metallic spoked wheel rim shines right through!
+  ctx.globalCompositeOperation = 'destination-out';
+  ctx.beginPath(); ctx.arc(128, 128, 69, 0, Math.PI * 2); ctx.fill();
+  ctx.globalCompositeOperation = 'source-over';
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tyreSidewallCache.set(key, tex);
+  return tex;
+}
+
+// High-detail Player F1 Car Rig (clearcoat obsidian black, Pirelli-style tyre rings, animated DRS flap, rain/brake glow!)
+export async function createF1CarRig(driverCfg, url, isLowGfx = false, isWet = false) {
   const template = await loadCarTemplate(url);
 
   const root = new THREE.Group();
@@ -429,34 +479,36 @@ export async function createF1CarRig(driverCfg, url, isLowGfx = false) {
 
   const tyreNorTex = new THREE.TextureLoader().load('/textures/pbr/tyre_nor.jpg');
   tyreNorTex.wrapS = tyreNorTex.wrapT = THREE.RepeatWrapping;
-  tyreNorTex.repeat.set(3, 1);
+  tyreNorTex.repeat.set(4, 1);
+
+  const sidewallTex = getTyreSidewallTexture(isWet ? '#38bdf8' : '#e62b2d', isWet ? 'WET' : 'SOFT');
 
   const matCache = new Map();
   const sharedLambert = {
     accent: isLowGfx
       ? new THREE.MeshLambertMaterial({ color: driverCfg.accent })
-      : new THREE.MeshPhysicalMaterial({ color: driverCfg.accent, roughness: 0.24, metalness: 0.25, clearcoat: 0.85, clearcoatRoughness: 0.12 }),
+      : new THREE.MeshPhysicalMaterial({ color: driverCfg.accent, roughness: 0.22, metalness: 0.25, clearcoat: 0.9, clearcoatRoughness: 0.1 }),
     carbon: isLowGfx
-      ? new THREE.MeshLambertMaterial({ color: 0x1a1f27 })
-      : new THREE.MeshStandardMaterial({ color: 0x1d222b, roughness: 0.52, metalness: 0.35, envMapIntensity: 0.9 }),
+      ? new THREE.MeshLambertMaterial({ color: 0x1d222b })
+      : new THREE.MeshStandardMaterial({ color: 0x202630, roughness: 0.48, metalness: 0.38, envMapIntensity: 1.0 }),
     detail: isLowGfx
-      ? new THREE.MeshLambertMaterial({ color: 0x353d49 })
-      : new THREE.MeshStandardMaterial({ color: 0x3a4350, roughness: 0.42, metalness: 0.55, envMapIntensity: 1.0 }),
+      ? new THREE.MeshLambertMaterial({ color: 0x3b4452 })
+      : new THREE.MeshStandardMaterial({ color: 0x424c5c, roughness: 0.38, metalness: 0.62, envMapIntensity: 1.15 }),
     mirror: isLowGfx
-      ? new THREE.MeshLambertMaterial({ color: 0x486078 })
-      : new THREE.MeshPhysicalMaterial({ color: 0x18222e, roughness: 0.04, metalness: 0.92, clearcoat: 1.0, envMapIntensity: 1.5 }),
+      ? new THREE.MeshLambertMaterial({ color: 0x5c7a96 })
+      : new THREE.MeshPhysicalMaterial({ color: 0x202e3e, roughness: 0.04, metalness: 0.94, clearcoat: 1.0, envMapIntensity: 1.65 }),
     hub: isLowGfx
-      ? new THREE.MeshLambertMaterial({ color: 0x3a4352 })
-      : new THREE.MeshStandardMaterial({ color: 0x5c6778, metalness: 0.85, roughness: 0.24, envMapIntensity: 1.35 }),
+      ? new THREE.MeshLambertMaterial({ color: 0x465264 })
+      : new THREE.MeshStandardMaterial({ color: 0x6e7b8e, metalness: 0.88, roughness: 0.22, envMapIntensity: 1.45 }),
     paint: isLowGfx
-      ? new THREE.MeshPhongMaterial({ color: 0x1a1f28, specular: 0x5c6b7e, shininess: 65 })
+      ? new THREE.MeshPhongMaterial({ color: 0x202530, specular: 0x7c8ca0, shininess: 78 })
       : new THREE.MeshPhysicalMaterial({
-          color: 0x222730,
-          metalness: 0.42,
-          roughness: 0.22,
+          color: 0x252b36,
+          metalness: 0.46,
+          roughness: 0.18,
           clearcoat: 1.0,
-          clearcoatRoughness: 0.08,
-          envMapIntensity: 1.55,
+          clearcoatRoughness: 0.06,
+          envMapIntensity: 1.75,
         }),
   };
 
@@ -477,10 +529,10 @@ export async function createF1CarRig(driverCfg, url, isLowGfx = false) {
           color: 0xffffff,
           map: orig.map,
           normalMap: tyreNorTex,
-          normalScale: new THREE.Vector2(0.45, 0.45),
-          roughness: 0.82,
-          metalness: 0.06,
-          envMapIntensity: 0.75,
+          normalScale: new THREE.Vector2(0.55, 0.55),
+          roughness: 0.78,
+          metalness: 0.08,
+          envMapIntensity: 0.85,
         });
       }
     } else if (/^redbull_mirror/.test(name)) m = sharedLambert.mirror;
@@ -506,7 +558,7 @@ export async function createF1CarRig(driverCfg, url, isLowGfx = false) {
   // SEPARATED MATTE DARK CARBON HALO (merged into 1 mesh, ZERO silver/chrome glare!)
   const haloMatteBlack = isLowGfx
     ? new THREE.MeshLambertMaterial({ color: 0x161a22 })
-    : new THREE.MeshStandardMaterial({ color: 0x14181f, roughness: 0.62, metalness: 0.25, envMapIntensity: 0.65 });
+    : new THREE.MeshStandardMaterial({ color: 0x14181f, roughness: 0.58, metalness: 0.28, envMapIntensity: 0.72 });
   if (template.haloGeoms.length > 0) {
     const haloParts = template.haloGeoms.map((g) => ({ geom: g, mat: haloMatteBlack }));
     for (const mp of mergeSameMatMeshes(haloParts, () => haloMatteBlack)) {
@@ -533,7 +585,7 @@ export async function createF1CarRig(driverCfg, url, isLowGfx = false) {
   ];
   const noseCurve = new THREE.CatmullRomCurve3(nosePoints);
   const ribVerts = [], ribIdx = [];
-  const segs = 16, hw = 0.018;
+  const segs = 16, hw = 0.022;
   for (let i = 0; i <= segs; i++) {
     const p = noseCurve.getPoint(i / segs);
     ribVerts.push(-hw, p.y, p.z, hw, p.y, p.z);
@@ -546,22 +598,96 @@ export async function createF1CarRig(driverCfg, url, isLowGfx = false) {
   bodyTilt.add(new THREE.Mesh(ribGeo, new THREE.MeshLambertMaterial({ color: driverCfg.accent, side: THREE.DoubleSide })));
 
   for (const sx of [-0.66, 0.66]) {
-    const sideRail = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.026, 1.35), accentMat);
+    const sideRail = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.032, 1.38), accentMat);
     sideRail.position.set(sx, 0.48, -0.05);
     bodyTilt.add(sideRail);
+    // Crisp white lower trim pinstripe for unmistakable silhouette against dark wet asphalt!
+    const trimLine = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.014, 1.44), new THREE.MeshBasicMaterial({ color: 0xf1f5f9 }));
+    trimLine.position.set(sx * 1.02, 0.25, -0.08);
+    bodyTilt.add(trimLine);
+  }
+
+  // Visible sculpted front carbon wishbone suspension arms (great in cockpit & close-up!)
+  const suspMat = haloMatteBlack;
+  for (const side of [1, -1]) {
+    for (const [yIn, zIn, yOut, zOut] of [
+      [0.44, 1.82, 0.40, 1.70],
+      [0.44, 1.54, 0.40, 1.70],
+      [0.24, 1.82, 0.24, 1.70],
+    ]) {
+      const p1 = new THREE.Vector3(side * 0.16, yIn, zIn);
+      const p2 = new THREE.Vector3(side * 0.67, yOut, zOut);
+      const len = p1.distanceTo(p2);
+      const arm = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.016, len), suspMat);
+      arm.position.copy(p1).add(p2).multiplyScalar(0.5);
+      arm.lookAt(p2);
+      bodyTilt.add(arm);
+    }
   }
 
   const numTex = buildNumberPlate(driverCfg.number, driverCfg.accent, '#ffffff');
-  const noseNum = new THREE.Mesh(new THREE.PlaneGeometry(0.20, 0.20), new THREE.MeshBasicMaterial({ map: numTex }));
+  const noseNum = new THREE.Mesh(new THREE.PlaneGeometry(0.22, 0.22), new THREE.MeshBasicMaterial({ map: numTex }));
   noseNum.rotation.x = -Math.PI / 2 + 0.255;
-  noseNum.position.set(0, 0.594, 1.98);
+  noseNum.position.set(0, 0.596, 1.98);
   bodyTilt.add(noseNum);
 
-  const wingCapMat = new THREE.MeshLambertMaterial({ color: driverCfg.wing });
-  for (const sx of [-0.91, 0.91]) {
-    const fwCap = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.22, 0.42), wingCapMat);
+  const fwCapCarbon = haloMatteBlack;
+  for (const sx of [-0.92, 0.92]) {
+    const fwCap = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.19, 0.36), fwCapCarbon);
     fwCap.position.set(sx, 0.22, 2.38);
     bodyTilt.add(fwCap);
+    const fwTrim = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.026, 0.36), accentMat);
+    fwTrim.position.set(sx, 0.31, 2.38);
+    bodyTilt.add(fwTrim);
+  }
+
+  // Animated DRS Rear Wing Upper Flap (opens smoothly +30° when DRS active!)
+  const drsFlapPivot = new THREE.Group();
+  drsFlapPivot.name = 'drs_flap_pivot';
+  drsFlapPivot.position.set(0, 0.87, -2.02);
+  const drsFlap = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.036, 0.24), accentMat);
+  drsFlap.position.set(0, 0.02, -0.09);
+  drsFlapPivot.add(drsFlap);
+  const drsLip = new THREE.Mesh(new THREE.BoxGeometry(0.96, 0.018, 0.03), new THREE.MeshBasicMaterial({ color: 0xf8fafc }));
+  drsLip.position.set(0, 0.035, -0.205);
+  drsFlapPivot.add(drsLip);
+  bodyTilt.add(drsFlapPivot);
+
+  // Rear F1 safety/rain/brake LED light bar + subtle wet glow halo
+  const rainLightMat = new THREE.MeshBasicMaterial({ color: isWet ? 0xff2222 : 0x551111 });
+  const rainLight = new THREE.Mesh(new THREE.BoxGeometry(0.065, 0.145, 0.04), rainLightMat);
+  rainLight.position.set(0, 0.34, -2.26);
+  bodyTilt.add(rainLight);
+
+  let rainGlow = null;
+  if (isWet) {
+    const gc = document.createElement('canvas'); gc.width = 64; gc.height = 64;
+    const gctx = gc.getContext('2d');
+    const rg = gctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+    rg.addColorStop(0, 'rgba(255,48,48,0.92)');
+    rg.addColorStop(0.4, 'rgba(255,24,24,0.38)');
+    rg.addColorStop(1, 'rgba(255,24,24,0)');
+    gctx.fillStyle = rg; gctx.fillRect(0, 0, 64, 64);
+    rainGlow = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(gc), transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+    rainGlow.scale.set(1.15, 0.72, 1);
+    rainGlow.position.set(0, 0.34, -2.32);
+    bodyTilt.add(rainGlow);
+
+    // Subtle front aero/rain headlamp glow for Rain visibility
+    const hc = document.createElement('canvas'); hc.width = 64; hc.height = 64;
+    const hctx = hc.getContext('2d');
+    const hg = hctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+    hg.addColorStop(0, 'rgba(240,248,255,0.65)');
+    hg.addColorStop(0.45, 'rgba(200,228,255,0.22)');
+    hg.addColorStop(1, 'rgba(200,228,255,0)');
+    hctx.fillStyle = hg; hctx.fillRect(0, 0, 64, 64);
+    const hlTex = new THREE.CanvasTexture(hc);
+    for (const sx of [-0.36, 0.36]) {
+      const hl = new THREE.Sprite(new THREE.SpriteMaterial({ map: hlTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending }));
+      hl.scale.set(1.2, 0.5, 1);
+      hl.position.set(sx, 0.32, 2.35);
+      bodyTilt.add(hl);
+    }
   }
 
   // Thin matte-carbon Halo centre pillar flush inside built-in Halo hoop
@@ -581,17 +707,20 @@ export async function createF1CarRig(driverCfg, url, isLowGfx = false) {
   haloPillar.add(new THREE.Mesh(new THREE.TubeGeometry(seamCurve, 8, 0.002, 4, false), accentMat));
   bodyTilt.add(haloPillar);
 
-  // Driver helmet (hidden in Cockpit view)
+  // Detailed Driver helmet with visor strip & spoiler (hidden in Cockpit view)
   const helmetGroup = new THREE.Group();
-  const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.145, 8, 6), accentMat);
-  helmet.scale.set(0.92, 1.0, 1.12);
+  const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.148, 12, 8), accentMat);
+  helmet.scale.set(0.92, 1.0, 1.14);
   helmet.position.set(0, 0.72, 0.14);
-  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.065, 0.12), haloMatteBlack);
-  visor.position.set(0, 0.73, 0.25);
-  helmetGroup.add(helmet, visor);
+  const helmetCrown = new THREE.Mesh(new THREE.SphereGeometry(0.132, 10, 6, 0, Math.PI * 2, 0, Math.PI * 0.45), new THREE.MeshBasicMaterial({ color: 0xf8fafc }));
+  helmetCrown.scale.set(0.93, 1.02, 1.15);
+  helmetCrown.position.set(0, 0.725, 0.14);
+  const visor = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.068, 0.12), new THREE.MeshPhysicalMaterial({ color: 0x0b1118, roughness: 0.08, metalness: 0.9, clearcoat: 1 }));
+  visor.position.set(0, 0.73, 0.252);
+  helmetGroup.add(helmet, helmetCrown, visor);
   bodyTilt.add(helmetGroup);
 
-  // Steering wheel + LEDs + gloved hands (merged where materials match!)
+  // Steering wheel + LEDs + gloved hands
   const steeringWheelPivot = new THREE.Group();
   steeringWheelPivot.position.copy(STEER_WHEEL_PIVOT_MODEL);
   for (const part of mergeSameMatMeshes(template.steeringGeoms, customizeMaterial)) {
@@ -615,9 +744,13 @@ export async function createF1CarRig(driverCfg, url, isLowGfx = false) {
   const hands = buildDriverHands(driverCfg, steeringWheelPivot);
   bodyTilt.add(hands.armsGroup);
 
-  // Wheels (merged by material per quadrant!)
+  // Wheels with Pirelli-style sidewall lettering rings (transparent center hole shows real spoked rim!)
   const wheelSteerPivots = [];
   const wheelSpinPivots = [];
+  const swRingMat = new THREE.MeshBasicMaterial({ map: sidewallTex, transparent: true, alphaTest: 0.35, side: THREE.DoubleSide });
+  const swDiscGeo = new THREE.CircleGeometry(0.325, 24);
+  swDiscGeo.rotateY(Math.PI / 2);
+
   for (let q = 0; q < 4; q++) {
     const sp = new THREE.Group();
     sp.position.copy(WHEEL_CENTERS[q]);
@@ -626,6 +759,13 @@ export async function createF1CarRig(driverCfg, url, isLowGfx = false) {
     for (const part of mergeSameMatMeshes(template.wheelGeoms[q], customizeMaterial)) {
       rp.add(new THREE.Mesh(part.geom, part.mat));
     }
+    // Outer compound sidewall ring decals
+    const isLeft = q % 2 === 0;
+    const halfTyre = q < 2 ? 0.165 : 0.21;
+    const swOuter = new THREE.Mesh(swDiscGeo, swRingMat);
+    swOuter.position.x = isLeft ? halfTyre : -halfTyre;
+    rp.add(swOuter);
+
     sp.add(rp);
     root.add(sp);
     wheelSteerPivots.push(sp);
@@ -638,7 +778,8 @@ export async function createF1CarRig(driverCfg, url, isLowGfx = false) {
   shadowBlob.position.y = 0.03;
   root.add(shadowBlob);
 
-  function syncVisuals(state, cameraMode, isPlayer) {
+  let drsAngleCur = 0;
+  function syncVisuals(state, cameraMode, isPlayer, isSunset = false) {
     root.position.set(state.x, state.y, state.z);
     root.rotation.order = 'YXZ';
     root.rotation.set(state.roadPitch || 0, state.yaw, 0);
@@ -657,6 +798,28 @@ export async function createF1CarRig(driverCfg, url, isLowGfx = false) {
     steeringWheelPivot.rotation.z = state.steer * CAR_SPEC.steeringWheelVisualMaxRad;
     hands.updateArms(bodyTilt);
 
+    // DRS rear wing flap smoothly opens (+0.52 rad ≈ 30°) when active!
+    const targetDrs = state.drsActive ? 0.52 : 0.0;
+    drsAngleCur += (targetDrs - drsAngleCur) * 0.25;
+    drsFlapPivot.rotation.x = -drsAngleCur;
+
+    // Rear rain / braking light
+    const braking = state.brake > 0.15;
+    const blink = isWet && (Math.floor(performance.now() / 220) % 2 === 0);
+    if (braking) rainLightMat.color.setHex(0xff3b3b);
+    else if (blink) rainLightMat.color.setHex(0xff1e1e);
+    else rainLightMat.color.setHex(isWet ? 0xaa1111 : 0x440d0d);
+    if (rainGlow) rainGlow.material.opacity = braking || blink ? 0.95 : 0.35;
+
+    // Stretched golden-hour contact shadow
+    if (isSunset) {
+      shadowBlob.position.set(-0.58, 0.03, -0.46);
+      shadowBlob.scale.set(1.24, 1, 1.34);
+    } else {
+      shadowBlob.position.set(0, 0.03, 0);
+      shadowBlob.scale.set(1, 1, 1);
+    }
+
     if (ledMeshes.length > 0) {
       const kmh = Math.max(0, state.speed * 3.6);
       const litCount = kmh < 10 ? 0 : Math.min(7, Math.floor(((kmh % 42) / 42) * 8));
@@ -672,12 +835,15 @@ export async function createF1CarRig(driverCfg, url, isLowGfx = false) {
     }
   }
 
-  return { root, bodyTilt, steeringWheelPivot, wheelSteerPivots, wheelSpinPivots, helmetGroup, syncVisuals };
+  return { root, bodyTilt, steeringWheelPivot, wheelSteerPivots, wheelSpinPivots, helmetGroup, drsFlapPivot, syncVisuals };
 }
 
-// INSTANCED AI F1 FLEET — Renders ALL 11 AI cars (4,798 tris each, turning front wheels, spinning wheels, shadow blobs!)
-// in ONLY 5 DRAW CALLS TOTAL (down from ~88 draw calls!!)!
-export async function createInstancedAIFleet(aiConfigs, isLowGfx = false) {
+// INSTANCED AI F1 FLEET — Renders solid AI cars in minimal draw calls, with:
+//  - Multi-tone F1 liveries (paint + accent + secondary racing stripe + driver helmet!)
+//  - Animated DRS rear wing flaps that visibly open on straights!
+//  - Rear red rain/brake lights (glowing brightly in Rain!)
+//  - Pooled smooth-fading ghost rigs (exact ~0.35 transparency with zero sorting bugs when player drives through!)
+export async function createInstancedAIFleet(aiConfigs, isLowGfx = false, isWet = false) {
   const g = await loadAITemplate();
   const count = aiConfigs.length;
   const group = new THREE.Group();
@@ -685,20 +851,33 @@ export async function createInstancedAIFleet(aiConfigs, isLowGfx = false) {
 
   const paintMat = isLowGfx
     ? new THREE.MeshLambertMaterial({ color: 0xffffff })
-    : new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.22, metalness: 0.45, clearcoat: 0.85, clearcoatRoughness: 0.1, envMapIntensity: 1.2 });
+    : new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.20, metalness: 0.42, clearcoat: 0.92, clearcoatRoughness: 0.08, envMapIntensity: 1.45 });
   const darkMat = isLowGfx
     ? new THREE.MeshLambertMaterial({ color: 0x1a1e26 })
-    : new THREE.MeshStandardMaterial({ color: 0x1a1e26, roughness: 0.55, metalness: 0.3 });
+    : new THREE.MeshStandardMaterial({ color: 0x1a1e26, roughness: 0.52, metalness: 0.32 });
   const accentMat = isLowGfx
     ? new THREE.MeshLambertMaterial({ color: 0xffffff })
-    : new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.28, metalness: 0.35, envMapIntensity: 1.0 });
+    : new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.24, metalness: 0.35, envMapIntensity: 1.15 });
   const wheelMat = isLowGfx
     ? new THREE.MeshLambertMaterial({ color: 0x20252d })
-    : new THREE.MeshStandardMaterial({ color: 0x1d2129, roughness: 0.82, metalness: 0.08 });
+    : new THREE.MeshStandardMaterial({ color: 0x1d2129, roughness: 0.78, metalness: 0.1 });
+  const drsMat = isLowGfx
+    ? new THREE.MeshLambertMaterial({ color: 0xffffff })
+    : new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.26, metalness: 0.3 });
+  const helmetMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+  const rainLightMat = new THREE.MeshBasicMaterial({ color: isWet ? 0xff2222 : 0x881111 });
+
+  const drsFlapGeo = new THREE.BoxGeometry(0.96, 0.036, 0.24);
+  drsFlapGeo.translate(0, 0.02, -0.09);
+  const helmetGeo = new THREE.SphereGeometry(0.145, 8, 6);
+  const rainGeo = new THREE.BoxGeometry(0.065, 0.145, 0.04);
 
   const paintInst = new THREE.InstancedMesh(g.paint, paintMat, count);
   const darkInst = new THREE.InstancedMesh(g.dark, darkMat, count);
   const accentInst = g.accent ? new THREE.InstancedMesh(g.accent, accentMat, count) : null;
+  const drsInst = new THREE.InstancedMesh(drsFlapGeo, drsMat, count);
+  const helmetInst = new THREE.InstancedMesh(helmetGeo, helmetMat, count);
+  const rainInst = new THREE.InstancedMesh(rainGeo, rainLightMat, count);
   const wheelInst = new THREE.InstancedMesh(g.wheel_fl, wheelMat, count * 4);
   const shadowInst = new THREE.InstancedMesh(getSharedShadowBlob().geo, getSharedShadowBlobMat(), count);
 
@@ -706,27 +885,64 @@ export async function createInstancedAIFleet(aiConfigs, isLowGfx = false) {
   for (let i = 0; i < count; i++) {
     colorTmp.setHex(aiConfigs[i].paint);
     paintInst.setColorAt(i, colorTmp);
-    if (accentInst) {
-      colorTmp.setHex(aiConfigs[i].accent);
-      accentInst.setColorAt(i, colorTmp);
-    }
+    colorTmp.setHex(aiConfigs[i].accent);
+    if (accentInst) accentInst.setColorAt(i, colorTmp);
+    drsInst.setColorAt(i, colorTmp);
+    colorTmp.setHex(aiConfigs[i].secondary || aiConfigs[i].accent);
+    helmetInst.setColorAt(i, colorTmp);
   }
   if (paintInst.instanceColor) paintInst.instanceColor.needsUpdate = true;
   if (accentInst?.instanceColor) accentInst.instanceColor.needsUpdate = true;
+  if (drsInst.instanceColor) drsInst.instanceColor.needsUpdate = true;
+  if (helmetInst.instanceColor) helmetInst.instanceColor.needsUpdate = true;
 
-  paintInst.frustumCulled = false;
-  darkInst.frustumCulled = false;
-  if (accentInst) accentInst.frustumCulled = false;
-  wheelInst.frustumCulled = false;
-  shadowInst.frustumCulled = false;
+  for (const im of [paintInst, darkInst, accentInst, drsInst, helmetInst, rainInst, wheelInst, shadowInst]) {
+    if (im) im.frustumCulled = false;
+  }
 
-  group.add(paintInst, darkInst, wheelInst, shadowInst);
+  group.add(paintInst, darkInst, drsInst, helmetInst, rainInst, wheelInst, shadowInst);
   if (accentInst) group.add(accentInst);
 
+  // Pool of 4 smooth-fading ghost rigs (used ONLY when an AI car overlaps the player!)
+  const GHOST_POOL_SIZE = 4;
+  const ghostPool = [];
+  for (let k = 0; k < GHOST_POOL_SIZE; k++) {
+    const gr = new THREE.Group();
+    gr.visible = false;
+    const gPaintMat = new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, depthWrite: false, roughness: 0.25, metalness: 0.35 });
+    const gDarkMat = new THREE.MeshStandardMaterial({ color: 0x1a1e26, transparent: true, opacity: 0.35, depthWrite: false, roughness: 0.55 });
+    const gAccMat = new THREE.MeshStandardMaterial({ color: 0xffffff, transparent: true, opacity: 0.35, depthWrite: false, roughness: 0.28 });
+    const gWheelMat = new THREE.MeshStandardMaterial({ color: 0x1d2129, transparent: true, opacity: 0.35, depthWrite: false, roughness: 0.8 });
+
+    const bodyG = new THREE.Group();
+    bodyG.add(new THREE.Mesh(g.paint, gPaintMat));
+    bodyG.add(new THREE.Mesh(g.dark, gDarkMat));
+    if (g.accent) bodyG.add(new THREE.Mesh(g.accent, gAccMat));
+    const hl = new THREE.Mesh(helmetGeo, gAccMat);
+    hl.position.set(0, 0.72, 0.14);
+    bodyG.add(hl);
+    const dFlap = new THREE.Mesh(drsFlapGeo, gAccMat);
+    dFlap.position.set(0, 0.87, -2.02);
+    bodyG.add(dFlap);
+    gr.add(bodyG);
+
+    const wMeshes = [];
+    for (let q = 0; q < 4; q++) {
+      const wm = new THREE.Mesh(g.wheel_fl, gWheelMat);
+      gr.add(wm);
+      wMeshes.push(wm);
+    }
+    group.add(gr);
+    ghostPool.push({ group: gr, bodyG, dFlap, wMeshes, mats: [gPaintMat, gDarkMat, gAccMat, gWheelMat] });
+  }
+
   // Pre-allocated scratch math (ZERO heap allocations per frame!)
+  const mZero = new THREE.Matrix4().makeScale(0, 0, 0);
   const mCar = new THREE.Matrix4();
   const mTilt = new THREE.Matrix4();
   const mBody = new THREE.Matrix4();
+  const mSub = new THREE.Matrix4();
+  const mSubOut = new THREE.Matrix4();
   const mShadow = new THREE.Matrix4();
   const mWheelLocal = new THREE.Matrix4();
   const mWheelWorld = new THREE.Matrix4();
@@ -739,8 +955,14 @@ export async function createInstancedAIFleet(aiConfigs, isLowGfx = false) {
   const vShadowSunset = new THREE.Vector3(1.22, 1, 1.32);
 
   function syncFleet(aiStates, isSunset = false) {
+    let ghostIdx = 0;
+    for (let k = 0; k < GHOST_POOL_SIZE; k++) ghostPool[k].group.visible = false;
+
     for (let i = 0; i < count; i++) {
       const s = aiStates[i];
+      const op = s.ghostOpacity === undefined ? 1.0 : s.ghostOpacity;
+      const isGhost = op < 0.99;
+
       eTmp.set(s.roadPitch || 0, s.yaw, 0, 'YXZ');
       qCar.setFromEuler(eTmp);
       vPos.set(s.x, s.y, s.z);
@@ -748,6 +970,41 @@ export async function createInstancedAIFleet(aiConfigs, isLowGfx = false) {
 
       const bounce = THREE.MathUtils.clamp(s.suspBounce || 0, -0.03, 0.03);
       const roll = THREE.MathUtils.clamp(s.visualRoll || 0, -0.045, 0.045);
+      const drsRot = s.drsActive ? -0.52 : 0.0;
+      const fy = s.frontWheelAngle !== undefined ? s.frontWheelAngle : -s.steer * s.currentSteerLock;
+
+      if (isGhost && ghostIdx < GHOST_POOL_SIZE) {
+        // Hide solid instanced slot and render smooth-fading ghost clone!
+        paintInst.setMatrixAt(i, mZero);
+        darkInst.setMatrixAt(i, mZero);
+        if (accentInst) accentInst.setMatrixAt(i, mZero);
+        drsInst.setMatrixAt(i, mZero);
+        helmetInst.setMatrixAt(i, mZero);
+        rainInst.setMatrixAt(i, mZero);
+        shadowInst.setMatrixAt(i, mZero);
+        for (let q = 0; q < 4; q++) wheelInst.setMatrixAt(i * 4 + q, mZero);
+
+        const gp = ghostPool[ghostIdx++];
+        gp.group.visible = true;
+        gp.group.position.set(s.x, s.y, s.z);
+        gp.group.rotation.order = 'YXZ';
+        gp.group.rotation.set(s.roadPitch || 0, s.yaw, 0);
+        gp.bodyG.position.y = GROUND_OFFSET_Y + bounce;
+        gp.bodyG.rotation.z = roll;
+        gp.dFlap.rotation.x = drsRot;
+        gp.mats[0].color.setHex(aiConfigs[i].paint);
+        gp.mats[2].color.setHex(aiConfigs[i].accent);
+        for (let mi = 0; mi < gp.mats.length; mi++) gp.mats[mi].opacity = op;
+        for (let q = 0; q < 4; q++) {
+          const wc = WHEEL_CENTERS[q];
+          const wm = gp.wMeshes[q];
+          wm.position.set(wc.x, wc.y + GROUND_OFFSET_Y, wc.z);
+          wm.rotation.order = 'YXZ';
+          wm.rotation.set(s.wheelSpin, q < 2 ? fy : 0, 0);
+        }
+        continue;
+      }
+
       eTmp.set(0, 0, roll, 'YXZ');
       qTilt.setFromEuler(eTmp);
       vPos.set(0, GROUND_OFFSET_Y + bounce, 0);
@@ -758,14 +1015,33 @@ export async function createInstancedAIFleet(aiConfigs, isLowGfx = false) {
       darkInst.setMatrixAt(i, mBody);
       if (accentInst) accentInst.setMatrixAt(i, mBody);
 
+      // DRS Rear Wing flap matrix
+      eTmp.set(drsRot, 0, 0, 'YXZ');
+      qTilt.setFromEuler(eTmp);
+      vPos.set(0, 0.87, -2.02);
+      mSub.compose(vPos, qTilt, vScale1);
+      mSubOut.multiplyMatrices(mBody, mSub);
+      drsInst.setMatrixAt(i, mSubOut);
+
+      // Driver helmet
+      qTilt.identity();
+      vPos.set(0, 0.72, 0.14);
+      mSub.compose(vPos, qTilt, vScale1);
+      mSubOut.multiplyMatrices(mBody, mSub);
+      helmetInst.setMatrixAt(i, mSubOut);
+
+      // Rear rain/brake light
+      vPos.set(0, 0.34, -2.26);
+      mSub.compose(vPos, qTilt, vScale1);
+      mSubOut.multiplyMatrices(mBody, mSub);
+      rainInst.setMatrixAt(i, mSubOut);
+
       if (isSunset) vPos.set(-0.55, 0.03, -0.45);
       else vPos.set(0, 0.03, 0);
-      qTilt.identity();
       mTilt.compose(vPos, qTilt, isSunset ? vShadowSunset : vScale1);
       mShadow.multiplyMatrices(mCar, mTilt);
       shadowInst.setMatrixAt(i, mShadow);
 
-      const fy = s.frontWheelAngle !== undefined ? s.frontWheelAngle : -s.steer * s.currentSteerLock;
       for (let q = 0; q < 4; q++) {
         const wc = WHEEL_CENTERS[q];
         eTmp.set(s.wheelSpin, q < 2 ? fy : 0, 0, 'YXZ');
@@ -776,9 +1052,13 @@ export async function createInstancedAIFleet(aiConfigs, isLowGfx = false) {
         wheelInst.setMatrixAt(i * 4 + q, mWheelWorld);
       }
     }
+
     paintInst.instanceMatrix.needsUpdate = true;
     darkInst.instanceMatrix.needsUpdate = true;
     if (accentInst) accentInst.instanceMatrix.needsUpdate = true;
+    drsInst.instanceMatrix.needsUpdate = true;
+    helmetInst.instanceMatrix.needsUpdate = true;
+    rainInst.instanceMatrix.needsUpdate = true;
     wheelInst.instanceMatrix.needsUpdate = true;
     shadowInst.instanceMatrix.needsUpdate = true;
   }

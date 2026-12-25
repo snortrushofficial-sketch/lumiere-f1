@@ -48,6 +48,14 @@ export function createCarState(driverCfg, gridSlot) {
     avgSpeedSamples: 0,
     mistakeCount: 0,
     aiState: null,
+    // Fair DRS state (identical rules for player & AI)
+    drsActive: false,
+    drsTimer: 0,
+    drsCooldownTimer: 0,
+    inDrsZone: false,
+    drsReady: false,
+    // Smooth ghost fade opacity for AI cars when overlapped by player
+    ghostOpacity: 1.0,
   };
 }
 
@@ -94,6 +102,20 @@ export function resetCarToGrid(state, gridSlot, track) {
   state.avgSpeedAccum = 0;
   state.avgSpeedSamples = 0;
   state.mistakeCount = 0;
+  state.drsActive = false;
+  state.drsTimer = 0;
+  state.drsCooldownTimer = 0;
+  state.inDrsZone = false;
+  state.drsReady = false;
+  state.ghostOpacity = 1.0;
+}
+
+export function tryActivateDrs(state) {
+  if (state.drsActive || state.drsCooldownTimer > 0) return false;
+  if (!state.inDrsZone || state.speed < CAR_SPEC.drsMinSpeedMs) return false;
+  state.drsActive = true;
+  state.drsTimer = CAR_SPEC.drsDuration;
+  return true;
 }
 
 // Compute forward & left unit vectors from yaw (right-handed: +Z forward, +X left, -X right)
@@ -146,6 +168,27 @@ export function stepCarPhysics(state, input, dt, track, raceTime, raceActive, st
   const rawRoadPitch = -Math.asin(Math.max(-0.26, Math.min(0.26, info.sample.tangent.y))) * slopeFwd;
   state.roadPitch = (state.roadPitch || 0) + (rawRoadPitch - (state.roadPitch || 0)) * Math.min(1, 10 * dt);
 
+  // Fair DRS zone / timer / cooldown update (identical for player & ALL 11 AI!)
+  state.inDrsZone = Boolean(info.sample.isDrsZone);
+  if (state.drsCooldownTimer > 0) state.drsCooldownTimer = Math.max(0, state.drsCooldownTimer - dt);
+  if (raceActive) {
+    if (state.drsActive) {
+      state.drsTimer -= dt;
+      // Close flap automatically when braking hard or timer expires
+      if (state.drsTimer <= 0 || state.brake > 0.25) {
+        state.drsActive = false;
+        state.drsTimer = 0;
+        state.drsCooldownTimer = CAR_SPEC.drsCooldown;
+      }
+    } else if (input.drs) {
+      tryActivateDrs(state);
+    }
+  } else {
+    state.drsActive = false;
+    state.drsTimer = 0;
+  }
+  state.drsReady = raceActive && state.inDrsZone && !state.drsActive && state.drsCooldownTimer <= 0 && state.speed >= CAR_SPEC.drsMinSpeedMs;
+
   let gripMult = weatherGripMult;
   let surfaceDrag = 0.0;
   if (info.surface === 'kerb') {
@@ -164,6 +207,8 @@ export function stepCarPhysics(state, input, dt, track, raceTime, raceActive, st
   const vLat = state.vx * lx + state.vz * lz;
   const absSpeed = Math.abs(vFwd);
 
+  const curMaxSpeed = state.drsActive ? CAR_SPEC.drsMaxSpeed : CAR_SPEC.maxSpeed;
+
   // Longitudinal forces (engine, brakes, reverse, aero drag, rolling resistance)
   let aFwd = 0;
   if (raceActive) {
@@ -171,10 +216,10 @@ export function stepCarPhysics(state, input, dt, track, raceTime, raceActive, st
       if (vFwd < -0.5) {
         aFwd += state.throttle * CAR_SPEC.brakeDecel;
       } else {
-        // Authentic power curve taper near top speed
-        const speedRatio = Math.min(1, absSpeed / CAR_SPEC.maxSpeed);
-        const engineCurve = 1.0 - 0.36 * speedRatio;
-        aFwd += state.throttle * CAR_SPEC.engineAccel * engineCurve;
+        // Authentic power curve taper near top speed (+ slight straight-line gain when DRS flap opens)
+        const speedRatio = Math.min(1, absSpeed / curMaxSpeed);
+        const engineCurve = 1.0 - (state.drsActive ? 0.28 : 0.36) * speedRatio;
+        aFwd += state.throttle * CAR_SPEC.engineAccel * (state.drsActive ? 1.12 : 1.0) * engineCurve;
       }
     }
     if (state.brake > 0.01) {
@@ -192,16 +237,17 @@ export function stepCarPhysics(state, input, dt, track, raceTime, raceActive, st
   }
 
   // Aero + rolling + surface drag (identical for all cars!)
+  const aeroDragCoeff = state.drsActive ? CAR_SPEC.aeroDrag * CAR_SPEC.drsDragMult : CAR_SPEC.aeroDrag;
   const drag =
     CAR_SPEC.rollingDrag +
-    CAR_SPEC.aeroDrag * vFwd * absSpeed +
+    aeroDragCoeff * vFwd * absSpeed +
     surfaceDrag * (absSpeed > 0.2 ? 1 : 0);
   if (vFwd > 0.01) aFwd -= drag;
   else if (vFwd < -0.01) aFwd += drag;
 
   let newVFwd = vFwd + aFwd * dt;
-  // Clamp top speed strictly to CAR_SPEC.maxSpeed (315 km/h) for ALL cars!
-  newVFwd = Math.max(-CAR_SPEC.reverseMaxSpeed, Math.min(CAR_SPEC.maxSpeed, newVFwd));
+  // Clamp top speed strictly to shared cap (315 km/h normal, 337 km/h with DRS open!)
+  newVFwd = Math.max(-CAR_SPEC.reverseMaxSpeed, Math.min(curMaxSpeed, newVFwd));
   if (Math.abs(newVFwd) < 0.06 && state.throttle < 0.02 && state.brake < 0.02) {
     newVFwd = 0;
   }
@@ -358,13 +404,16 @@ function THREE_clamp(v, lo, hi) {
   return v < lo ? lo : v > hi ? hi : v;
 }
 
-// Resolve car-to-car collisions with clean separation + momentum transfer
+// Resolve AI-to-AI collisions ONLY. Player-vs-AI collision is REMOVED completely (ghost overtake!).
+// Track barriers remain solid for all cars.
 export function resolveCarCollisions(cars) {
   const minDist = CAR_SPEC.carRadius * 2.05;
   for (let i = 0; i < cars.length; i++) {
+    const a = cars[i];
+    if (a.isPlayer) continue;
     for (let j = i + 1; j < cars.length; j++) {
-      const a = cars[i];
       const b = cars[j];
+      if (b.isPlayer) continue;
       const dx = b.x - a.x;
       const dz = b.z - a.z;
       const distSq = dx * dx + dz * dz;
@@ -378,7 +427,6 @@ export function resolveCarCollisions(cars) {
         b.x += nx * overlap;
         b.z += nz * overlap;
 
-        // Relative velocity along contact normal
         const rvx = b.vx - a.vx;
         const rvz = b.vz - a.vz;
         const velAlongNormal = rvx * nx + rvz * nz;
@@ -389,11 +437,44 @@ export function resolveCarCollisions(cars) {
           a.vz -= jImp * nz;
           b.vx += jImp * nx;
           b.vz += jImp * nz;
-          // Slight scrub from contact
           a.vx *= 0.96; a.vz *= 0.96;
           b.vx *= 0.96; b.vz *= 0.96;
         }
       }
     }
+  }
+}
+
+// Smoothly fade AI cars to ~0.35 opacity when player overlaps / passes right through them,
+// and fade smoothly back to 1.0 when clear (zero sudden pop!).
+export function updateGhostOpacity(playerState, aiStates, dt) {
+  if (!playerState) return;
+  const sinY = Math.sin(playerState.yaw);
+  const cosY = Math.cos(playerState.yaw);
+  const fadeRate = Math.min(1, dt * 8.5);
+  for (let i = 0; i < aiStates.length; i++) {
+    const ai = aiStates[i];
+    const dx = ai.x - playerState.x;
+    const dz = ai.z - playerState.z;
+    // Transform into player's local car frame (+fwd, +left)
+    const fwd = dx * sinY + dz * cosY;
+    const lat = dx * cosY - dz * sinY;
+    const absFwd = Math.abs(fwd);
+    const absLat = Math.abs(lat);
+    let target = 1.0;
+    // Actual F1 car overlap footprint: ~5.2m long x ~2.2m wide (+ soft 1.4m fade halo!)
+    if (absFwd < 6.4 && absLat < 3.1) {
+      if (absFwd < 4.9 && absLat < 2.15) {
+        target = 0.35;
+      } else {
+        const tf = Math.max(0, Math.min(1, (absFwd - 4.9) / 1.5));
+        const tl = Math.max(0, Math.min(1, (absLat - 2.15) / 0.95));
+        const edge = Math.max(tf, tl);
+        target = 0.35 + edge * 0.65;
+      }
+    }
+    const cur = ai.ghostOpacity === undefined ? 1.0 : ai.ghostOpacity;
+    const next = cur + (target - cur) * fadeRate;
+    ai.ghostOpacity = next > 0.992 ? 1.0 : next;
   }
 }

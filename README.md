@@ -1,61 +1,51 @@
-# LUMIERE — Mobile F1 Racing Game (24-Track Calendar Build)
+# LUMIERE — Mobile F1 Racing Game (24-Track Fix Build)
 
-A mobile F1 racing game built with **Vite**, **Three.js**, **24 Formula 1 Grand Prix circuits**, **5 weather conditions (including Night)**, **Poly Haven CC0 HDRIs + PBR maps**, **custom panoramic skies**, **ghost AI overtaking**, **fair DRS zones**, **post-processing (`UnrealBloomPass` + `FXAA` + grading + vignette)**, and an offline **Android WebView APK**.
+A mobile F1 racing game built with **Vite**, **Three.js**, **24 Formula 1 Grand Prix circuits**, **5 weather conditions (including Night)**, **Poly Haven CC0 HDRIs + PBR maps**, **custom panoramic skies**, **ghost AI overtaking**, **fair DRS zones**, and an offline **Android WebView APK**.
 
-> **Download latest APK directly:** [`releases/lumiere-24tracks-debug.apk`](releases/lumiere-24tracks-debug.apk) (`minSdk 26 / Android 8.0+`, landscape fullscreen, 100% offline — all 24 circuits, biome textures, HDRIs, skies, crowd/pit/kerb/asphalt PBR sets, 3D car LODs, and audio bundled inside). All previous APKs remain intact in `releases/`.
-
----
-
-## What Was Added in the 24-Track Build (`lumiere-24tracks-debug.apk`)
-1. **All 24 Formula 1 Grand Prix Circuits (`src/tracksData.js`):**
-   - **Bahrain** (Sakhir), **Saudi Arabia** (Jeddah), **Australia** (Melbourne), **Japan** (Suzuka), **China** (Shanghai), **Miami**, **Canada** (Montréal), **Monaco** (Monte Carlo), **Portugal** (Portimão), **Great Britain** (Silverstone), **Austria** (Spielberg), **Belgium** (Spa), **Hungary** (Budapest), **Italy** (Monza), **Spain** (Madrid), **Azerbaijan** (Baku), **Türkiye** (Istanbul), **Singapore** (Marina Bay), **USA** (Austin), **Mexico City**, **São Paulo** (Interlagos), **Las Vegas**, **Qatar** (Lusail), and **Abu Dhabi** (Yas Marina).
-   - Scrollable dark-poster **Track Select** grid showing crisp circuit outlines with red start markers, offline-safe SVG country flags, city names, length, corner count, and elevation.
-   - Tapping any track opens **Race Setup** with its default weather, **5 weather options** (`Sunny`, `Cloudy`, `Sunset`, `Night`, `Rain`), **laps selector** (`1 / 3 / 5 / 10`), and starting camera mode.
-2. **Biome-Authentic Environments & Props (`src/track.js`, `src/trackProps.js`):**
-   - **Desert (`bahrain`, `qatar`, `abudhabi`):** rippled golden sand (`sand_desert.jpg`), date palms (`tree_palm.png`), flat desert dunes, floodlight masts, glowing red Sakhir tower & Ferris wheel.
-   - **Night Street Circuits (`singapore`, `jeddah`, `lasvegas`, `baku`, `miami`):** glowing glass skyscrapers (`city_facade.jpg`), flat urban horizon, dark slate street verges, floodlight glow halos, starry indigo sky (`sky_dome_night.jpg`), Singapore Flyer Ferris wheel.
-   - **Monaco:** Mediterranean Riviera hillside apartments, dark slate street verges, coastal harbour with moored yachts, lit tunnel, sunny sky.
-   - **Forest / Classic (`spa`, `suzuka`, `silverstone`, `monza`):** lush deep-green grass & forested hills (flat countryside on Silverstone, dramatic Eau Rouge elevation on Spa), red-yellow weathered kerbs (`kerb_red_yellow.jpg`) on Spa/Spielberg/Monza, Suzuka bridge supports.
-   - **Park / Lake / Modern / Rolling Hills:** infield lakes (`melbourne`, `montreal`, `silverstone`), alpine snow caps restricted to `spielberg` / `portimao`, big LED race screens, marshal posts, tyre stacks, instanced pit crew, behind-fence corner crowd strips + country flags, and boulders.
-3. **Rain Black Car Fix (`src/carModel.js`):**
-   - Lowered player chassis `metalness`, `clearcoat`, and `envMapIntensity` (darker obsidian base `0x0a0c10` in both dry and wet) so the car stays black with red accents instead of reflecting overcast storm skies like chrome.
-4. **Core Features Preserved:**
-   - Instant low-latency speed-sensitive steering (`41.3°` max low-speed lock, `66.7 ms` full lock, zero dead zone) + unbroken multi-touch (`CAM` + `DRS` buttons above `GAS`, plus vertical swipe camera).
-   - **Ghost AI Cars:** zero player-vs-AI collision with smooth transparency fade (`~0.35` opacity) when overlapping; track barriers stay solid.
-   - **Fair DRS:** `2` zones/circuit, identical `315 → 337 km/h` rule for player and all 11 AI cars.
-   - **Exact live minimap** per track with green DRS zones.
-   - **Web Audio:** 8-speed RPM engine curve, upshift blips, tyre screech, wind, countdown & DRS beeps, persisted Master Volume slider.
+> **Direct APK Download (`lumiere-fix-debug.apk`, 13 MB):**
+> https://github.com/snortrushofficial-sketch/lumiere-f1/releases/download/v0.2.0-fix/lumiere-fix-debug.apk
+>
+> *(Builds from this release onward are hosted via GitHub Releases; `dist/` and `releases/*.apk` are now gitignored to keep the repository fast and lightweight.)*
 
 ---
 
-## Build & Run Commands
+## Urgent Fixes in `lumiere-fix-debug.apk`
+1. **Ground Height, Clipping & Road-Over-Car Fixes (`src/track.js`, `src/physics.js`, `src/tracksData.js`, `src/trackProps.js`):**
+   - **Exact chord + lateral kerb/verge height:** `querySurface()` now interpolates directly between the adjacent rendered ribbon vertices (`p0 → p1`), includes the exact raised FIA kerb slope (`+0.022 m → +0.072 m`), and adds slight clearance so asphalt never z-fights or renders over the car.
+   - **Post-move grounding & faster road pitch:** `state.y` and `state.roadPitch` now update *after* moving `x, z` and clamping against barriers (zero 1-frame nose dip on climbs).
+   - **Scaled all 24 circuits `1.85×` horizontally:** eliminated hairpin barrier self-overlaps, folded inner road ribbons, and extreme grades across all 24 circuits while preserving exact poster shapes.
+   - **Suzuka figure-8 bridge clearance:** dropped underpass (`y=0.5..1.5`) below overpass (`y=8..12`) for **`9.5 m` clearance**, added vertical `refY` preference in `findClosestSample()`, and moved bridge columns outside the road.
+   - **Terrain apron & prop clearances:** expanded flat road apron to `dist < 52 m` at `minTrackHeightNear - 0.95 m` so terrain triangles never cut through roads/underpasses; widened Monaco tunnel arch radius to `16.8 m` (outside barrier); flushed tyre stacks along outer walls; guarded Bahrain tower / Ferris wheel / yachts against road centerline; kept trees `>= 30 m` from road.
+   - **Non-clipping sliding barrier collision:** barrier clamp set to `maxBarrierOffset - 1.30 m` (car half-width `1.15 m` + `0.15 m` margin) with smooth tangential yaw alignment and low scrape friction (`50.5–51.0 km/h` slide speed while steering into a wall at 200 km/h — zero sticking or penetration).
+2. **Stutter / Frame-Time Optimization (`src/main.js`, `src/trackProps.js`):**
+   - Merged `OutputPass` + `GradeVignetteShader` into a single `OutputGradeShader` (ACES Filmic + sRGB + grade + vignette) and dropped `FXAA` on Standard mobile (`5 → 3` post-processing passes, keeping half-res `UnrealBloomPass`).
+   - Added `renderer.compile(scene, camera)` shader precompile before countdown to eliminate frame-1 freezes.
+   - Cached static minimap outline/DRS zones/start bar onto an offscreen canvas (`1 drawImage` + 12 dots per frame).
+   - Batched night/desert floodlight glow halos into a single `THREE.Points` draw call instead of 30+ sprites.
+   - Eliminated per-frame heap allocations in `querySurface()` (`_qsPre`/`_qsPost` pooled buffers) and `getRaceStandings()` (reused `standingsBuf`).
+   - Fixed `getRenderStats()` to report true scene draw calls/triangles (`136` on Spa Standard, `144` on Singapore Night — `passes=3`).
+3. **Steering Verified Identical to PBR v2 (`src/config.js`, `src/physics.js`):**
+   - `maxSteerRad`: `0.72 rad` (`41.3°` at 0 km/h) | `steerInitialBite`: `0.28` (zero dead zone) | Full lock: `4` frames = **`66.7 ms`**.
+   - `50 km/h`: `34.7°` lock (`161.7 °/s`, `5.0 G`) · `100 km/h`: `30.5°` (`106.5 °/s`, `5.3 G`) · `200 km/h`: `23.8°` (`64.5 °/s`, `6.4 G`) · `315 km/h`: `17.3°` (`55.0 °/s`, `8.6 G`).
+   - Live keyboard/wheel test: holding Left = `steer=-1`, `+134.4 °/s`; holding Right = `steer=1`, `-134.4 °/s` (steering wheel, front tyres & direction match).
+4. **Repo Cleanup:**
+   - Removed 8 older APKs (`.apk`/`.idsig`) from `releases/`, keeping only the latest two locally (`lumiere-24tracks-debug.apk` and `lumiere-fix-debug.apk`).
+   - Added `dist/`, `releases/*.apk`, and `releases/*.idsig` to `.gitignore`.
+
+---
+
+## Verified 24/24 Track Test Results (`960×432`, Headless Chromium SwiftShader)
+- **Result:** **`24/24 PASS | 0 console/page errors`**
+- Every single circuit passed: completed full lap, `wallMax = 14.55 / 14.56 m` (zero clipping), smooth wall slide (`50.5–51.0 km/h`, zero sticking), exact kerb height (`+0.07 m`), and `grass → asphalt` off-track/return detection.
+- **Honest FPS note:** The build VM runs CPU-only SwiftShader WebGL (`20–27 FPS` ceiling). Real Moto G45 (Snapdragon 6s Gen 3 / Adreno 619) FPS and frame pacing must be verified on-device; switch `Settings → Quality: Low` if Standard dips below 45 FPS on dense night circuits or Rain.
+- **Draw calls note:** True scene draw calls are `136` (Spa) and `144` (Singapore Night) with 12 cars, PBR terrain, crowd/pit/gantry, 480 trees, 440 bushes, and tufts — down substantially after batching floodlights and cutting post-processing from 5 to 3 passes, though still slightly above 100 in Standard mode.
+
+---
+
+## Build Commands
 ```bash
 npm install
-npm run dev       # Local Vite dev server
-npm run build     # Production build -> dist/
-./android/build-apk.sh releases/lumiere-24tracks-debug.apk
+npm run dev
+npm run build
+./android/build-apk.sh releases/lumiere-fix-debug.apk
 ```
-
----
-
-## Verified Test Results (Headless Chromium SwiftShader, `960×432`)
-- **Console / Page Errors:** `0` errors across Track Select, 6 live biome captures, and 8 full-lap circuit simulations.
-- **Track Select:** `24` circuit cards rendered cleanly with outlines, SVG flags, names, cities, and metadata.
-- **Full-Lap Autopilot Simulations (all `completed=True`, `drs=2`):**
-  - `bahrain`: `33.17 s` | Player `256.2` / AI `201.1–273.7 km/h` | elev `[-0.1, 10.1] m` | off-track `14` ticks
-  - `monaco`: `26.37 s` | Player `249.8` / AI `196.9–245.2 km/h` | elev `[-0.3, 16.1] m` | off-track `0`
-  - `suzuka`: `38.88 s` | Player `286.6` / AI `220.4–288.6 km/h` | elev `[-0.3, 12.1] m` | off-track `0`
-  - `spa`: `28.62 s` | Player `268.8` / AI `216.9–265.1 km/h` | elev `[-0.2, 42.0] m` | off-track `0`
-  - `singapore`: `33.92 s` | Player `235.7` / AI `187.5–248.9 km/h` | elev `[0, 0] m` | off-track `7`
-  - `silverstone`: `31.53 s` | Player `257.8` / AI `201.8–251.7 km/h` | elev `[-0.1, 4.0] m` | off-track `3`
-  - `lasvegas`: `24.23 s` | Player `273.9` / AI `211.6–281.9 km/h` | elev `[0, 0] m` | off-track `7`
-  - `abudhabi`: `24.70 s` | Player `257.2` / AI `203.2–260.5 km/h` | elev `[-0.2, 6.0] m` | off-track `0`
-- **Honest FPS Note:** The build VM runs CPU-only **SwiftShader WebGL** (`~20–22 FPS` ceiling, never faked). Real **Moto G45 (Snapdragon 6s Gen 3 / Adreno 619)** FPS must be measured on-device; switch `Settings → Quality: Low` if Standard drops below 45 FPS in dense tracks or Rain.
-
----
-
-## Asset Credits & Licences
-- **F1 Car Model:** *"2026 Redbull RB22"* by `Tyler_Dave` (Dave Love) — [Sketchfab](https://sketchfab.com/3d-models/2026-redbull-rb22-0a3d24a58e0549d591a5a48c22eec383) — [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
-- **Poly Haven HDRIs & PBR Maps (CC0 1.0):** `kloofendal_48d_partly_cloudy_puresky`, `overcast_soil_puresky`, `qwantani_sunset_puresky`, `approaching_storm`, `asphalt_02`, `asphalt_track`, `leafy_grass`, `cliff_side`, `aerial_grass_rock`, `gravel_road`, `concrete`, `corrugated_iron`.
-- **Custom-Generated Biome & Track Textures:** `sky_dome_sunny/cloudy/sunset/rain/night.jpg`, `sand_desert.jpg`, `city_facade.jpg`, `kerb_worn.jpg`, `kerb_red_yellow.jpg`, `crowd_real.jpg`, `pit_real.jpg`, `grass_tuft.png`, `tree_palm.png`.
-- **Libraries:** Three.js (MIT), meshoptimizer (MIT). Sound is procedural Web Audio.

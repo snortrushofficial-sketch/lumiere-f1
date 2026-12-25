@@ -95,16 +95,21 @@ function getCachedTex(loader, url, rx = 1, ry = 1, isColor = true, aniso = 2) {
   return tex;
 }
 
+const TRACK_SCALE = 1.85;
+
 export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weatherDef = WEATHERS[0]) {
-  const controlPts = trackDef.controlPoints.map(([x, y, z]) => new THREE.Vector3(x, y, z));
+  const controlPts = trackDef.controlPoints.map(([x, y, z]) => new THREE.Vector3(x * TRACK_SCALE, y, z * TRACK_SCALE));
   const curve = new THREE.CatmullRomCurve3(controlPts, true, 'catmullrom', 0.45);
   const totalLength = curve.getLength();
 
   const samples = [];
   const up = new THREE.Vector3(0, 1, 0);
+  let tMinX = Infinity, tMaxX = -Infinity, tMinZ = Infinity, tMaxZ = -Infinity;
   for (let i = 0; i < NUM_SAMPLES; i++) {
     const t = i / NUM_SAMPLES;
     const pos = curve.getPointAt(t);
+    if (pos.x < tMinX) tMinX = pos.x; if (pos.x > tMaxX) tMaxX = pos.x;
+    if (pos.z < tMinZ) tMinZ = pos.z; if (pos.z > tMaxZ) tMaxZ = pos.z;
     const tangent = curve.getTangentAt(t).normalize();
     const flatTan = new THREE.Vector3(tangent.x, 0, tangent.z).normalize();
     const left = new THREE.Vector3().crossVectors(up, flatTan).normalize();
@@ -112,9 +117,12 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
     samples.push({
       i, t, s: t * totalLength, pos, tangent, flatTan, left, right,
       curvature: 0, absCurvature: 0, safeSpeed: CAR_SPEC.maxSpeed, racingOffset: 0,
-      isCorner: false, isHairpin: false,
+      isCorner: false, isHairpin: false, hasKerb: false,
     });
   }
+  const trackCx = (tMinX + tMaxX) * 0.5;
+  const trackCz = (tMinZ + tMaxZ) * 0.5;
+  const trackMaxR = Math.hypot(tMaxX - tMinX, tMaxZ - tMinZ) * 0.5;
 
   const ds = totalLength / NUM_SAMPLES;
   for (let i = 0; i < NUM_SAMPLES; i++) {
@@ -186,6 +194,11 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
   }
   markDrsZone(bestMidStart, midWin, 'DRS 2');
 
+  for (let i = 0; i < NUM_SAMPLES; i++) {
+    const s = samples[i];
+    s.hasKerb = s.isCorner || s.s < 32 || (s.s > 150 && s.s < 260);
+  }
+
   function distanceToCenterline(x, z) {
     let bestSq = Infinity;
     for (let i = 0; i < NUM_SAMPLES; i += 2) {
@@ -196,43 +209,106 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
     return Math.sqrt(bestSq);
   }
 
-  function findClosestSample(x, z, hintIndex = -1) {
-    let bestIdx = 0, bestSq = Infinity;
+  // Returns lowest road Y within radius (prevents terrain poking through Suzuka underpass!)
+  function minTrackHeightNear(x, z, radius = 38) {
+    const rSq = radius * radius;
+    let minY = Infinity;
+    for (let i = 0; i < NUM_SAMPLES; i += 2) {
+      const p = samples[i].pos;
+      const dSq = (x - p.x) ** 2 + (z - p.z) ** 2;
+      if (dSq <= rSq && p.y < minY) minY = p.y;
+    }
+    return minY;
+  }
+
+  function findClosestSample(x, z, hintIndex = -1, refY = null) {
+    let bestIdx = 0, bestScore = Infinity, bestDistSq = Infinity;
+    const hasY = refY !== null && refY !== undefined;
     if (hintIndex >= 0) {
-      const rad = 28;
+      const rad = 34;
       for (let k = -rad; k <= rad; k++) {
         const idx = (hintIndex + k + NUM_SAMPLES) % NUM_SAMPLES;
         const p = samples[idx].pos;
         const dSq = (x - p.x) ** 2 + (z - p.z) ** 2;
-        if (dSq < bestSq) { bestSq = dSq; bestIdx = idx; }
+        const yPen = hasY ? Math.pow(p.y - refY, 2) * 25.0 : 0;
+        const score = dSq + yPen;
+        if (score < bestScore) { bestScore = score; bestDistSq = dSq; bestIdx = idx; }
       }
-      if (bestSq < 40 * 40) return { sample: samples[bestIdx], dist: Math.sqrt(bestSq), idx: bestIdx };
+      if (bestDistSq < 46 * 46) return { sample: samples[bestIdx], dist: Math.sqrt(bestDistSq), idx: bestIdx };
     }
     for (let i = 0; i < NUM_SAMPLES; i++) {
       const p = samples[i].pos;
       const dSq = (x - p.x) ** 2 + (z - p.z) ** 2;
-      if (dSq < bestSq) { bestSq = dSq; bestIdx = i; }
+      const yPen = hasY ? Math.pow(p.y - refY, 2) * 25.0 : 0;
+      const score = dSq + yPen;
+      if (score < bestScore) { bestScore = score; bestDistSq = dSq; bestIdx = i; }
     }
-    return { sample: samples[bestIdx], dist: Math.sqrt(bestSq), idx: bestIdx };
+    return { sample: samples[bestIdx], dist: Math.sqrt(bestDistSq), idx: bestIdx };
   }
 
-  function querySurface(x, z, hintIndex = -1) {
-    const { sample, dist, idx } = findClosestSample(x, z, hintIndex);
-    const dx = x - sample.pos.x;
-    const dz = z - sample.pos.z;
-    const lateral = dx * sample.left.x + dz * sample.left.z;
+  function querySurface(x, z, hintIndex = -1, refY = null, out = null) {
+    const found = findClosestSample(x, z, hintIndex, refY);
+    const idx = found.idx;
+    const s = samples[idx];
+    const dx = x - s.pos.x;
+    const dz = z - s.pos.z;
+    const along = dx * s.flatTan.x + dz * s.flatTan.z;
+
+    // Exact chord segment interpolation between adjacent rendered mesh vertices
+    let i0 = idx, i1 = (idx + 1) % NUM_SAMPLES;
+    if (along < 0) {
+      i0 = (idx - 1 + NUM_SAMPLES) % NUM_SAMPLES;
+      i1 = idx;
+    }
+    const p0 = samples[i0].pos;
+    const p1 = samples[i1].pos;
+    const sx = p1.x - p0.x, sz = p1.z - p0.z;
+    const segLenSq = sx * sx + sz * sz;
+    let alpha = segLenSq > 1e-6 ? ((x - p0.x) * sx + (z - p0.z) * sz) / segLenSq : 0;
+    if (alpha < 0) alpha = 0;
+    else if (alpha > 1) alpha = 1;
+
+    const baseY = p0.y + (p1.y - p0.y) * alpha;
+    const s0 = samples[i0], s1 = samples[i1];
+    const lx = s0.left.x + (s1.left.x - s0.left.x) * alpha;
+    const lz = s0.left.z + (s1.left.z - s0.left.z) * alpha;
+    const lLen = Math.hypot(lx, lz) || 1;
+    const cxSeg = p0.x + sx * alpha;
+    const czSeg = p0.z + sz * alpha;
+    const lateral = ((x - cxSeg) * lx + (z - czSeg) * lz) / lLen;
     const absLat = Math.abs(lateral);
     const halfTrack = TRACK_WIDTH * 0.5;
+    const hasKerb = s0.hasKerb || s1.hasKerb;
+
     let surface = 'asphalt';
-    if (absLat > halfTrack + KERB_WIDTH + RUNOFF_WIDTH) surface = 'grass';
-    else if (absLat > halfTrack + KERB_WIDTH) surface = sample.isHairpin || sample.absCurvature > 0.008 ? 'gravel' : 'grass';
-    else if (absLat > halfTrack) surface = sample.isCorner ? 'kerb' : 'grass';
-    const along = dx * sample.flatTan.x + dz * sample.flatTan.z;
-    const yInterp = sample.pos.y + THREE.MathUtils.clamp(along / ds, -1, 1) * sample.tangent.y * ds;
-    return {
-      sample, idx, y: yInterp, lateral, absLat, dist, surface,
-      maxBarrierOffset: halfTrack + KERB_WIDTH + RUNOFF_WIDTH,
-    };
+    let surfaceYOffset = 0.015; // slight clearance above asphalt ribbon & decals so road never renders over car floor
+    if (absLat > halfTrack + KERB_WIDTH + RUNOFF_WIDTH) {
+      surface = 'grass';
+      surfaceYOffset = 0.0;
+    } else if (absLat > halfTrack + KERB_WIDTH) {
+      surface = (s.isHairpin || s.absCurvature > 0.008) ? 'gravel' : 'grass';
+      surfaceYOffset = surface === 'gravel' ? 0.004 : -0.006;
+    } else if (absLat > halfTrack) {
+      if (hasKerb) {
+        surface = 'kerb';
+        const kerbFrac = (absLat - halfTrack) / KERB_WIDTH;
+        surfaceYOffset = 0.022 + kerbFrac * 0.050 + 0.012; // exact rendered kerb slope + clearance
+      } else {
+        surface = 'grass';
+        surfaceYOffset = -0.006;
+      }
+    }
+
+    const res = out || { sample: s, idx, y: 0, lateral: 0, absLat: 0, dist: 0, surface, maxBarrierOffset: halfTrack + KERB_WIDTH + RUNOFF_WIDTH };
+    res.sample = s;
+    res.idx = idx;
+    res.y = baseY + surfaceYOffset;
+    res.lateral = lateral;
+    res.absLat = absLat;
+    res.dist = Math.abs(lateral);
+    res.surface = surface;
+    res.maxBarrierOffset = halfTrack + KERB_WIDTH + RUNOFF_WIDTH;
+    return res;
   }
 
   // Texture loader with mipmaps & crisp anisotropy for real PBR photo detail
@@ -286,10 +362,10 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
 
   // --- 1. Real Photographic Cloud Sky Dome (ALL weathers & quality modes — ZERO flat colour skies!) ---
   const skyTex = getCachedTex(texLoader, weatherDef.skyTex, 1, 1, true, 2);
-  const skyGeo = new THREE.SphereGeometry(1120, 32, 18);
+  const skyGeo = new THREE.SphereGeometry(1580, 28, 16);
   const skyMat = new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, depthWrite: false, fog: false });
   const skyDome = new THREE.Mesh(skyGeo, skyMat);
-  skyDome.position.set(-220, -40, 40);
+  skyDome.position.set(trackCx, -40, trackCz);
   skyDome.name = 'cloud_sky_dome';
   trackGroup.add(skyDome);
 
@@ -319,14 +395,14 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
     }));
     const sp = weatherDef.sunPos;
     const dir = new THREE.Vector3(sp[0], sp[1], sp[2]).normalize();
-    sunSprite.position.set(-220 + dir.x * 980, dir.y * 980, 40 + dir.z * 980);
-    sunSprite.scale.set(isSet ? 340 : 210, isSet ? 340 : 210, 1);
+    sunSprite.position.set(trackCx + dir.x * 1350, dir.y * 1350, trackCz + dir.z * 1350);
+    sunSprite.scale.set(isSet ? 420 : 250, isSet ? 420 : 250, 1);
     trackGroup.add(sunSprite);
   }
 
   // --- 2. Sharp Ridged PBR Mountains & Layered Distant Alpine/Canyon Ranges ---
-  const terrainSize = 2100;
-  const terrainSegs = isLowGfx ? 52 : 96;
+  const terrainSize = Math.max(2600, Math.ceil((trackMaxR * 2 + 1200) / 100) * 100);
+  const terrainSegs = isLowGfx ? 52 : 88;
   const terrainGeo = new THREE.PlaneGeometry(terrainSize, terrainSize, terrainSegs, terrainSegs);
   terrainGeo.rotateX(-Math.PI / 2);
   const tPos = terrainGeo.attributes.position;
@@ -355,26 +431,28 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
     biome === 'rolling_hills' ? 0.92 :
     0.72;
   function terrainHeight(wx, wz, trackY, dist) {
-    if (dist < 32) return trackY - 0.55;
+    const safeBaseY = trackDef.hasBridge ? Math.min(trackY, minTrackHeightNear(wx, wz, 52)) : trackY;
+    // Wide flat apron keeps 25-30m terrain grid triangles strictly BELOW road, kerbs, runoff & barriers!
+    if (dist < 52) return safeBaseY - 0.95;
     const onPad =
-      (wx > 12 && wx < 66 && wz > -128 && wz < 68) ||
-      (wx < -12 && wx > -56 && wz > -128 && wz < 48);
-    if (onPad) return trackY - 0.35;
-    const closeRise = THREE.MathUtils.smoothstep(dist, 32, 118);
-    const farRise = THREE.MathUtils.smoothstep(dist, 92, 340);
+      (wx > 10 && wx < 78 && wz > -145 && wz < 82) ||
+      (wx < -10 && wx > -68 && wz > -145 && wz < 60);
+    if (onPad) return safeBaseY - 0.80;
+    const closeRise = THREE.MathUtils.smoothstep(dist, 52, 165);
+    const farRise = THREE.MathUtils.smoothstep(dist, 120, 390);
     const r1 = ridged(wx * 0.0056 + wz * 0.0029 + 0.5);
     const r2 = ridged(wx * 0.0094 - wz * 0.0072 + 1.9);
     const r3 = ridged(wx * 0.019 + wz * 0.015 + 0.8);
     const crag = (r1 * 56 + r2 * 34 + r3 * 13) * elevAmp;
     const massif = Math.pow(ridged(wx * 0.0027 - wz * 0.0022 + 0.7), 1.6) * 142 * farRise * elevAmp;
     const gully = Math.sin(wx * 0.032 + wz * 0.024) * 4.5 * closeRise;
-    const baseSlope = (closeRise * 18 + farRise * 28 + Math.max(0, dist - 260) * 0.11) * elevAmp;
-    return trackY - 0.55 + Math.max(-2.0, baseSlope * 0.62 + crag * closeRise * 0.78 + massif + gully);
+    const baseSlope = (closeRise * 18 + farRise * 28 + Math.max(0, dist - 300) * 0.11) * elevAmp;
+    return safeBaseY - 0.95 + Math.max(-2.0, baseSlope * 0.62 + crag * closeRise * 0.78 + massif + gully);
   }
 
   for (let i = 0; i < tPos.count; i++) {
-    const wx = tPos.getX(i) - 220;
-    const wz = tPos.getZ(i) + 40;
+    const wx = tPos.getX(i) + trackCx;
+    const wz = tPos.getZ(i) + trackCz;
     tPos.setX(i, wx);
     tPos.setZ(i, wz);
     const { sample, dist } = findClosestSample(wx, wz);
@@ -424,8 +502,8 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
 
   // Outer layered distant mountain/horizon ring (1 draw call — biome-scaled so flat cities/deserts stay flat!)
   {
-    const ringSegs = 160;
-    const innerR = 820;
+    const ringSegs = 128;
+    const innerR = Math.max(960, trackMaxR + 320);
     const hasAlpineRing = trackDef.id === 'spielberg' || trackDef.id === 'portimao';
     const ringScale = isStreetNight ? 0.06 : isDesert ? 0.12 : trackDef.id === 'silverstone' ? 0.18 : Math.max(0.28, elevAmp * 0.95);
     const rPos = [], rNor = [], rCol = [], rIdx = [];
@@ -434,8 +512,8 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
     for (let i = 0; i <= ringSegs; i++) {
       const ang = (i / ringSegs) * Math.PI * 2;
       const rad = innerR + Math.sin(ang * 4.0) * 55;
-      const rx = -220 + Math.cos(ang) * rad;
-      const rz = 40 + Math.sin(ang) * rad;
+      const rx = trackCx + Math.cos(ang) * rad;
+      const rz = trackCz + Math.sin(ang) * rad;
       const h1 = 0.5 + 0.5 * Math.sin(ang * 5.0 + 0.4);
       const h2 = 0.5 + 0.5 * Math.cos(ang * 11.0 + 1.9);
       const h3 = 0.5 + 0.5 * Math.sin(ang * 21.0 + 0.8);
@@ -676,8 +754,7 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
     let vBase = 0;
     for (let i = 0; i < NUM_SAMPLES; i++) {
       const s0 = samples[i], s1 = samples[(i + 1) % NUM_SAMPLES];
-      const nearTurn = s0.isCorner || s0.s < 32 || (s0.s > 150 && s0.s < 260);
-      if (!nearTurn) continue;
+      if (!s0.hasKerb) continue;
       for (const side of [1, -1]) {
         const innerOff = side * halfW, outerOff = side * (halfW + KERB_WIDTH);
         const p0i = new THREE.Vector3().copy(s0.pos).addScaledVector(s0.left, innerOff);
@@ -1017,8 +1094,8 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
   const gridStride = terrainSegs + 1;
   const cellSize = terrainSize / terrainSegs;
   function sampleRenderedTerrainY(wx, wz) {
-    const gx = THREE.MathUtils.clamp((wx + 220 + terrainSize * 0.5) / cellSize, 0, terrainSegs - 0.001);
-    const gz = THREE.MathUtils.clamp((wz - 40 + terrainSize * 0.5) / cellSize, 0, terrainSegs - 0.001);
+    const gx = THREE.MathUtils.clamp((wx - trackCx + terrainSize * 0.5) / cellSize, 0, terrainSegs - 0.001);
+    const gz = THREE.MathUtils.clamp((wz - trackCz + terrainSize * 0.5) / cellSize, 0, terrainSegs - 0.001);
     const ix = Math.floor(gx);
     const iz = Math.floor(gz);
     const fx = gx - ix;
@@ -1052,23 +1129,23 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
   }
 
   // --- 11. 3x+ Naturally Clustered Forest Trees (1 InstancedMesh draw call, strictly >= 23m off road!) ---
-  const rand = mulberry32(trackDef.id === 'verde' ? 2222 : trackDef.id === 'silvercrest' ? 3333 : 1337);
+  const rand = mulberry32(trackDef.id.split('').reduce((a, ch) => a * 31 + ch.charCodeAt(0), 1337));
   // Seed 28 natural grove anchor centers around the circuit & hillside valleys
   const groves = [];
   for (let attempt = 0; attempt < 900 && groves.length < 28; attempt++) {
-    const gx = -720 + rand() * 1040;
-    const gz = -560 + rand() * 1200;
+    const gx = trackCx + (rand() - 0.5) * (trackMaxR * 2.5 + 320);
+    const gz = trackCz + (rand() - 0.5) * (trackMaxR * 2.5 + 320);
     const d = distanceToCenterline(gx, gz);
-    if (d < 34 || d > 360) continue;
+    if (d < 42 || d > 420) continue;
     if (gx > 8 && gx < 68 && gz > -118 && gz < 62) continue;
     if (gx < -10 && gx > -56 && gz > -104 && gz < 44) continue;
-    groves.push({ x: gx, z: gz, r: 24 + rand() * 48 });
+    groves.push({ x: gx, z: gz, r: 28 + rand() * 52 });
   }
 
   const treeCoords = [];
   const maxTrees = isLowGfx
-    ? (isDesert || isStreetNight ? 45 : 150)
-    : isDesert ? 95 : isStreetNight ? 115 : isMonaco ? 125 : isForest ? 580 : 380;
+    ? (isDesert || isStreetNight ? 45 : 140)
+    : isDesert ? 90 : isStreetNight ? 105 : isMonaco ? 115 : isForest ? 480 : 340;
   // 70% inside organic forest groves, 30% scattered naturally along slopes!
   for (let attempt = 0; attempt < 9000 && treeCoords.length < maxTrees; attempt++) {
     let wx, wz;
@@ -1079,11 +1156,11 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
       wx = gv.x + Math.cos(ang) * rad;
       wz = gv.z + Math.sin(ang) * rad;
     } else {
-      wx = -740 + rand() * 1080;
-      wz = -580 + rand() * 1240;
+      wx = trackCx + (rand() - 0.5) * (trackMaxR * 2.6 + 380);
+      wz = trackCz + (rand() - 0.5) * (trackMaxR * 2.6 + 380);
     }
     const dist = distanceToCenterline(wx, wz);
-    if (dist < 24 || dist > 420) continue;
+    if (dist < 30 || dist > 480) continue;
     if (wx > 12 && wx < 60 && wz > -110 && wz < 58) continue;
     if (wx < -12 && wx > -50 && wz > -96 && wz < 40) continue;
     const wy = sampleRenderedTerrainY(wx, wz) - 0.9;

@@ -1,5 +1,8 @@
 import { CAR_SPEC, RACE_LAPS } from './config.js';
 
+const _qsPre = { sample: null, idx: 0, y: 0, lateral: 0, absLat: 0, dist: 0, surface: 'asphalt', maxBarrierOffset: 15.85 };
+const _qsPost = { sample: null, idx: 0, y: 0, lateral: 0, absLat: 0, dist: 0, surface: 'asphalt', maxBarrierOffset: 15.85 };
+
 export function createCarState(driverCfg, gridSlot) {
   return {
     id: driverCfg.id,
@@ -158,15 +161,11 @@ export function stepCarPhysics(state, input, dt, track, raceTime, raceActive, st
   state.throttle = raceActive ? Math.max(0, Math.min(1, input.throttle)) : 0;
   state.brake = raceActive ? Math.max(0, Math.min(1, input.brake)) : 1;
 
-  // Surface detection
-  const info = track.querySurface(state.x, state.z, state.trackIdx);
+  // Surface detection (with vertical reference for bridge/overpass tracks like Suzuka)
+  const info = track.querySurface(state.x, state.z, state.trackIdx, state.y, _qsPre);
   state.trackIdx = info.idx;
   state.surface = info.surface;
   state.lateralOffset = info.lateral;
-  state.y = info.y;
-  const slopeFwd = Math.sin(state.yaw) * info.sample.tangent.x + Math.cos(state.yaw) * info.sample.tangent.z;
-  const rawRoadPitch = -Math.asin(Math.max(-0.26, Math.min(0.26, info.sample.tangent.y))) * slopeFwd;
-  state.roadPitch = (state.roadPitch || 0) + (rawRoadPitch - (state.roadPitch || 0)) * Math.min(1, 10 * dt);
 
   // Fair DRS zone / timer / cooldown update (identical for player & ALL 11 AI!)
   state.inDrsZone = Boolean(info.sample.isDrsZone);
@@ -294,23 +293,55 @@ export function stepCarPhysics(state, input, dt, track, raceTime, raceActive, st
   state.x += state.vx * dt;
   state.z += state.vz * dt;
 
-  // Track barrier containment (strictly outside runoff!)
-  const postInfo = track.querySurface(state.x, state.z, state.trackIdx);
-  const maxLat = postInfo.maxBarrierOffset - 0.55;
+  // Track barrier containment & smooth tangential wall slide (car half-width 1.15m + 0.15m = 1.30m clearance)
+  let postInfo = track.querySurface(state.x, state.z, state.trackIdx, state.y, _qsPost);
+  const maxLat = postInfo.maxBarrierOffset - 1.30;
   if (Math.abs(postInfo.lateral) > maxLat) {
     const side = Math.sign(postInfo.lateral);
     const excess = Math.abs(postInfo.lateral) - maxLat;
-    state.x -= postInfo.sample.left.x * side * excess;
-    state.z -= postInfo.sample.left.z * side * excess;
-    // Bounce slightly inward & scrub wall friction
-    const vIntoWall = state.vx * postInfo.sample.left.x * side + state.vz * postInfo.sample.left.z * side;
+    const nx = postInfo.sample.left.x * side;
+    const nz = postInfo.sample.left.z * side;
+    state.x -= nx * excess;
+    state.z -= nz * excess;
+
+    // Strip outward velocity & gently align car nose along wall tangent so car slides instead of sticking!
+    const vIntoWall = state.vx * nx + state.vz * nz;
     if (vIntoWall > 0) {
-      state.vx -= postInfo.sample.left.x * side * vIntoWall * 1.25;
-      state.vz -= postInfo.sample.left.z * side * vIntoWall * 1.25;
-      state.vx *= 0.9;
-      state.vz *= 0.9;
+      state.vx -= nx * vIntoWall * 1.10;
+      state.vz -= nz * vIntoWall * 1.10;
+      state.vx *= 0.992;
+      state.vz *= 0.992;
     }
+    const wallYaw = Math.atan2(postInfo.sample.flatTan.x, postInfo.sample.flatTan.z);
+    let dyaw = wallYaw - state.yaw;
+    while (dyaw > Math.PI) dyaw -= Math.PI * 2;
+    while (dyaw < -Math.PI) dyaw += Math.PI * 2;
+    // Gently turn nose back parallel to the wall whenever angled into it
+    const noseIntoWall = Math.sin(state.yaw) * nx + Math.cos(state.yaw) * nz;
+    if (noseIntoWall > 0.01) {
+      state.yaw += dyaw * Math.min(1, 22.0 * dt);
+      const ns = Math.sin(state.yaw), nc = Math.cos(state.yaw);
+      const tanSpeed = state.vx * postInfo.sample.flatTan.x + state.vz * postInfo.sample.flatTan.z;
+      if (tanSpeed > 0) {
+        state.vx = ns * tanSpeed * 0.994;
+        state.vz = nc * tanSpeed * 0.994;
+      }
+      state.speed = state.vx * ns + state.vz * nc;
+    } else {
+      state.speed = state.vx * sinY + state.vz * cosY;
+    }
+    postInfo = track.querySurface(state.x, state.z, postInfo.idx, state.y, _qsPost);
   }
+
+  // Ground car strictly AFTER position update & barrier clamp (exact chord + kerb/verge height!)
+  state.trackIdx = postInfo.idx;
+  state.surface = postInfo.surface;
+  state.lateralOffset = postInfo.lateral;
+  state.y = postInfo.y;
+  const fSin = Math.sin(state.yaw), fCos = Math.cos(state.yaw);
+  const slopeFwd = fSin * postInfo.sample.tangent.x + fCos * postInfo.sample.tangent.z;
+  const rawRoadPitch = -Math.asin(Math.max(-0.28, Math.min(0.28, postInfo.sample.tangent.y))) * slopeFwd;
+  state.roadPitch = (state.roadPitch || 0) + (rawRoadPitch - (state.roadPitch || 0)) * Math.min(1, 24 * dt);
 
   // Visual wheel spin (+X rotation rolls top of tyre toward +Z)
   state.wheelSpin += (newVFwd / CAR_SPEC.wheelRadius) * dt;

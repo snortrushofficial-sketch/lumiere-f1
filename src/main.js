@@ -4,8 +4,6 @@ import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
-import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
-import { FXAAShader } from 'three/examples/jsm/shaders/FXAAShader.js';
 import { CAR_SPEC, DRIVERS, LAP_OPTIONS, RACE_LAPS, TRACKS, WEATHERS, speedToGear } from './config.js';
 import { buildTrack } from './track.js';
 import { createF1CarRig, createInstancedAIFleet } from './carModel.js';
@@ -166,7 +164,7 @@ renderer.shadowMap.enabled = !isLowGfx;
 
 const scene = new THREE.Scene();
 
-const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.08, 1250);
+const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.08, 2200);
 
 const hemiLight = new THREE.HemisphereLight(0xd0e4fa, 0x917a5f, 0.72);
 scene.add(hemiLight);
@@ -201,12 +199,14 @@ async function loadWeatherHDRI(wDef) {
   return entry;
 }
 
-// Post-processing composer (Standard mode only; Low GFX renders directly for max speed!)
-const GradeVignetteShader = {
+// Single merged Output + ACES Filmic Tone Mapping + Colour Grade + Vignette shader
+// Cuts mobile post-processing from 5 passes (render+bloom+output+FXAA+grade) down to 3 passes!
+const OutputGradeShader = {
   uniforms: {
     tDiffuse: { value: null },
-    uVignette: { value: 0.24 },
-    uWarmth: { value: 0.03 },
+    uExposure: { value: 1.06 },
+    uVignette: { value: 0.22 },
+    uWarmth: { value: 0.025 },
     uSaturation: { value: 1.07 },
     uContrast: { value: 1.05 },
   },
@@ -216,52 +216,61 @@ const GradeVignetteShader = {
   `,
   fragmentShader: `
     uniform sampler2D tDiffuse;
+    uniform float uExposure;
     uniform float uVignette;
     uniform float uWarmth;
     uniform float uSaturation;
     uniform float uContrast;
     varying vec2 vUv;
+    // ACES Filmic tone mapping approximation (Narkowicz)
+    vec3 acesFilm(vec3 x) {
+      return clamp((x * (2.51 * x + 0.03)) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
+    }
+    vec3 linearToSRGB(vec3 c) {
+      return pow(max(c, vec3(0.0)), vec3(1.0 / 2.2));
+    }
     void main() {
       vec4 col = texture2D(tDiffuse, vUv);
-      vec3 c = col.rgb;
-      // Subtle filmic colour grade (warm sunlit highlights, crisp shadows)
+      vec3 c = acesFilm(max(col.rgb, vec3(0.0)) * uExposure);
+      c = linearToSRGB(c);
       c.r += uWarmth * (c.r * 0.6);
       c.b -= uWarmth * 0.35 * (c.r * 0.5);
       float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
       c = mix(vec3(luma), c, uSaturation);
       c = (c - 0.5) * uContrast + 0.5;
-      // Soft natural corner vignette
       vec2 p = vUv - 0.5;
       float vig = 1.0 - dot(p, p) * uVignette * 2.1;
-      c *= clamp(vig, 0.72, 1.0);
-      gl_FragColor = vec4(max(c, 0.0), col.a);
+      c *= clamp(vig, 0.74, 1.0);
+      gl_FragColor = vec4(clamp(c, 0.0, 1.0), col.a);
     }
   `,
 };
 
 const composer = new EffectComposer(renderer);
 const renderPass = new RenderPass(scene, camera);
+// Record true scene draw calls/triangles right after RenderPass before bloom/output resets renderer.info
+let lastSceneCalls = 0, lastSceneTris = 0;
+const origRenderPassRender = renderPass.render.bind(renderPass);
+renderPass.render = (r, wb, rb, dt, ma) => {
+  origRenderPassRender(r, wb, rb, dt, ma);
+  lastSceneCalls = r.info.render.calls;
+  lastSceneTris = r.info.render.triangles;
+};
 const bloomPass = new UnrealBloomPass(
-  new THREE.Vector2(window.innerWidth, window.innerHeight),
-  0.14, // subtle realistic glint on clearcoat & bright clouds
-  0.32,
+  new THREE.Vector2(Math.max(1, Math.floor(window.innerWidth * 0.5)), Math.max(1, Math.floor(window.innerHeight * 0.5))),
+  0.13, // subtle crisp glint on bright highlights & floodlights
+  0.30,
   0.96
 );
-const outputPass = new OutputPass();
-const fxaaPass = new ShaderPass(FXAAShader);
-const gradePass = new ShaderPass(GradeVignetteShader);
-// OutputPass MUST run before FXAA and sRGB contrast/vignette so darks never crush in linear HDR!
+const gradePass = new ShaderPass(OutputGradeShader);
 composer.addPass(renderPass);
 composer.addPass(bloomPass);
-composer.addPass(outputPass);
-composer.addPass(fxaaPass);
 composer.addPass(gradePass);
 
 function syncComposerSize(w, h, dpr) {
   composer.setPixelRatio(dpr);
   composer.setSize(w, h);
   bloomPass.resolution.set(Math.max(1, Math.floor(w * dpr * 0.5)), Math.max(1, Math.floor(h * dpr * 0.5)));
-  fxaaPass.material.uniforms['resolution'].value.set(1 / Math.max(1, w * dpr), 1 / Math.max(1, h * dpr));
 }
 
 let showFps = (() => {
@@ -314,6 +323,7 @@ function applyGraphicsAndWeather() {
     scene.environmentIntensity = isLowGfx ? 0.45 : w.envInt;
   }
   scene.fog = new THREE.FogExp2(w.fogHex, isLowGfx ? w.fogDensity * 0.85 : w.fogDensity);
+  gradePass.uniforms.uExposure.value = w.exposure;
   gradePass.uniforms.uWarmth.value = w.id === 'sunset' ? 0.085 : w.id === 'rain' ? -0.02 : w.id === 'cloudy' ? 0.0 : 0.025;
   gradePass.uniforms.uSaturation.value = w.id === 'rain' ? 0.94 : w.id === 'sunset' ? 1.14 : 1.07;
 
@@ -552,8 +562,9 @@ const cars = [];
 let playerEntry = null;
 let autoPilotTest = false;
 
-// --- Live Transparent Minimap (exact shape of selected track + DRS zone highlights!) ---
+// --- Live Transparent Minimap (static track layer cached to offscreen canvas for zero frame stutter!) ---
 let minimapCache = null;
+const minimapBgCanvas = document.createElement('canvas');
 function initMinimap(trk) {
   if (!trk || !minimapCanvas) return;
   const samples = trk.samples;
@@ -569,61 +580,62 @@ function initMinimap(trk) {
   // Screen-aligned top-down map: looking down from +Y with +Z pointing UP and +X pointing LEFT
   const toMapX = (wx) => offX + (maxX - wx) * scale;
   const toMapY = (wz) => offY + (maxZ - wz) * scale;
-  const pts = [];
-  const drsPts = [];
+  minimapBgCanvas.width = w;
+  minimapBgCanvas.height = h;
+  const bg = minimapBgCanvas.getContext('2d');
+  bg.clearRect(0, 0, w, h);
+  bg.lineCap = 'round';
+  bg.lineJoin = 'round';
+  bg.beginPath();
   for (let i = 0; i < samples.length; i += 3) {
-    pts.push([toMapX(samples[i].pos.x), toMapY(samples[i].pos.z)]);
-    drsPts.push(Boolean(samples[i].isDrsZone));
+    const mx = toMapX(samples[i].pos.x), my = toMapY(samples[i].pos.z);
+    if (i === 0) bg.moveTo(mx, my);
+    else bg.lineTo(mx, my);
   }
-  const s0 = samples[0];
-  minimapCache = { pts, drsPts, toMapX, toMapY, w, h, startPt: [toMapX(s0.pos.x), toMapY(s0.pos.z)], startDir: [-s0.left.x, -s0.left.z] };
-}
-
-function drawMinimap() {
-  if (!minimapCtx || !minimapCache || mode === 'menu') return;
-  const { pts, drsPts, toMapX, toMapY, w, h, startPt, startDir } = minimapCache;
-  minimapCtx.clearRect(0, 0, w, h);
-
-  minimapCtx.lineCap = 'round';
-  minimapCtx.lineJoin = 'round';
-  minimapCtx.beginPath();
-  for (let i = 0; i < pts.length; i++) {
-    if (i === 0) minimapCtx.moveTo(pts[i][0], pts[i][1]);
-    else minimapCtx.lineTo(pts[i][0], pts[i][1]);
-  }
-  minimapCtx.closePath();
-  minimapCtx.strokeStyle = 'rgba(15, 23, 42, 0.72)';
-  minimapCtx.lineWidth = 11.5;
-  minimapCtx.stroke();
-  minimapCtx.strokeStyle = 'rgba(248, 250, 252, 0.92)';
-  minimapCtx.lineWidth = 5.0;
-  minimapCtx.stroke();
-
-  // Bright emerald DRS straight-zone highlights on exact track map
-  minimapCtx.strokeStyle = '#22c55e';
-  minimapCtx.lineWidth = 5.2;
-  minimapCtx.beginPath();
+  bg.closePath();
+  bg.strokeStyle = 'rgba(15, 23, 42, 0.72)';
+  bg.lineWidth = 11.5;
+  bg.stroke();
+  bg.strokeStyle = 'rgba(248, 250, 252, 0.92)';
+  bg.lineWidth = 5.0;
+  bg.stroke();
+  // Bright emerald DRS straight-zone highlights
+  bg.strokeStyle = '#22c55e';
+  bg.lineWidth = 5.2;
+  bg.beginPath();
   let inSeg = false;
-  for (let i = 0; i < pts.length; i++) {
-    if (drsPts[i]) {
-      if (!inSeg) { minimapCtx.moveTo(pts[i][0], pts[i][1]); inSeg = true; }
-      else minimapCtx.lineTo(pts[i][0], pts[i][1]);
+  for (let i = 0; i < samples.length; i += 3) {
+    if (samples[i].isDrsZone) {
+      const mx = toMapX(samples[i].pos.x), my = toMapY(samples[i].pos.z);
+      if (!inSeg) { bg.moveTo(mx, my); inSeg = true; }
+      else bg.lineTo(mx, my);
     } else if (inSeg) {
       inSeg = false;
     }
   }
-  minimapCtx.stroke();
+  bg.stroke();
+  // Crisp gold start bar perpendicular to road
+  const s0 = samples[0];
+  const sx = toMapX(s0.pos.x), sy = toMapY(s0.pos.z);
+  const dx = -s0.left.x, dy = -s0.left.z;
+  bg.beginPath();
+  bg.moveTo(sx - dx * 8, sy - dy * 8);
+  bg.lineTo(sx + dx * 8, sy + dy * 8);
+  bg.strokeStyle = '#facc15';
+  bg.lineWidth = 4.0;
+  bg.stroke();
+  minimapCache = { toMapX, toMapY, w, h };
+}
 
-  // Crisp checkered/gold start bar perpendicular to road
-  minimapCtx.beginPath();
-  minimapCtx.moveTo(startPt[0] - startDir[0] * 8, startPt[1] - startDir[1] * 8);
-  minimapCtx.lineTo(startPt[0] + startDir[0] * 8, startPt[1] + startDir[1] * 8);
-  minimapCtx.strokeStyle = '#facc15';
-  minimapCtx.lineWidth = 4.0;
-  minimapCtx.stroke();
+function drawMinimap() {
+  if (!minimapCtx || !minimapCache || mode === 'menu') return;
+  const { toMapX, toMapY, w, h } = minimapCache;
+  minimapCtx.clearRect(0, 0, w, h);
+  minimapCtx.drawImage(minimapBgCanvas, 0, 0);
 
   // 11 smaller AI dots
-  for (const c of cars) {
+  for (let i = 0; i < cars.length; i++) {
+    const c = cars[i];
     if (c.cfg.isPlayer) continue;
     const mx = toMapX(c.state.x), my = toMapY(c.state.z);
     minimapCtx.beginPath();
@@ -638,8 +650,8 @@ function drawMinimap() {
   // Bright player red-and-white directional heading arrow
   if (playerEntry) {
     const px = toMapX(playerEntry.state.x), py = toMapY(playerEntry.state.z);
-    const { fx, fz } = getCarVectors(playerEntry.state.yaw);
-    const dx = -fx, dy = -fz;
+    const sinY = Math.sin(playerEntry.state.yaw), cosY = Math.cos(playerEntry.state.yaw);
+    const dx = -sinY, dy = -cosY;
     minimapCtx.beginPath();
     minimapCtx.arc(px, py, 10.5, 0, Math.PI * 2);
     minimapCtx.fillStyle = 'rgba(230, 43, 45, 0.34)';
@@ -738,6 +750,13 @@ async function buildWorld() {
   }
   aiFleet.syncFleet(aiStates, isSunsetInit);
   scene.add(aiFleet.group);
+
+  // Precompile shaders & upload textures before countdown so frame 1 never stalls on mobile!
+  try {
+    renderer.compile(scene, camera);
+  } catch (err) {
+    console.warn('Shader precompile skipped:', err);
+  }
 
   loadingFill.style.width = '100%';
   loadingStatus.textContent = 'Ready!';
@@ -1048,13 +1067,17 @@ function formatTime(sec) {
   return `${m}:${String(s).padStart(2, '0')}.${d}`;
 }
 
+const standingsBuf = [];
 function getRaceStandings() {
-  return [...cars].sort((a, b) => {
+  standingsBuf.length = cars.length;
+  for (let i = 0; i < cars.length; i++) standingsBuf[i] = cars[i];
+  standingsBuf.sort((a, b) => {
     if (a.state.finished && b.state.finished) return a.state.finishTime - b.state.finishTime;
     if (a.state.finished) return -1;
     if (b.state.finished) return 1;
     return b.state.progress - a.state.progress;
   });
+  return standingsBuf;
 }
 
 function showFinish() {
@@ -1463,11 +1486,12 @@ window.__LUMIERE__ = {
     if (steerSensValue) steerSensValue.textContent = `${steerSensitivity.toFixed(1)}×`;
   },
   getRenderStats: () => ({
-    calls: renderer.info.render.calls,
-    triangles: renderer.info.render.triangles,
+    calls: isLowGfx ? renderer.info.render.calls : lastSceneCalls,
+    triangles: isLowGfx ? renderer.info.render.triangles : lastSceneTris,
     geometries: renderer.info.memory.geometries,
     textures: renderer.info.memory.textures,
     isLowGfx,
+    composerPasses: isLowGfx ? 0 : composer.passes.length,
     pixelRatio: renderer.getPixelRatio(),
     carCount: cars.length,
     treeCount: scene.getObjectByName('distant_trees_crowns')?.count || 0,
@@ -1536,6 +1560,75 @@ window.__LUMIERE__ = {
       minElevM: +minElev.toFixed(1),
       maxElevM: +maxElev.toFixed(1),
       offTrackTicks: offTrack,
+    };
+  },
+  placePlayerAt: (frac = 0.05, latOff = 0, steerVal = 0, speedMs = 24, findKerb = false) => {
+    if (!track || !playerEntry) return null;
+    let idx = Math.floor(((frac % 1) + 1) % 1 * track.samples.length);
+    if (findKerb) {
+      for (let k = 0; k < track.samples.length; k++) {
+        const i = (idx + k) % track.samples.length;
+        if (track.samples[i].hasKerb && track.samples[i].isCorner) { idx = i; break; }
+      }
+    }
+    const s = track.samples[idx];
+    const p = playerEntry.state;
+    p.x = s.pos.x + s.left.x * latOff;
+    p.z = s.pos.z + s.left.z * latOff;
+    p.yaw = Math.atan2(s.flatTan.x, s.flatTan.z);
+    p.trackIdx = idx;
+    const qs = track.querySurface(p.x, p.z, idx, s.pos.y);
+    p.y = qs.y;
+    p.surface = qs.surface;
+    p.lateralOffset = qs.lateral;
+    p.speed = speedMs;
+    p.vx = Math.sin(p.yaw) * speedMs;
+    p.vz = Math.cos(p.yaw) * speedMs;
+    p.steer = steerVal;
+    p.steerTarget = steerVal;
+    p.frontWheelAngle = -Math.sign(steerVal) * Math.pow(Math.abs(steerVal), 1.12) * 0.60;
+    p.roadPitch = -Math.asin(Math.max(-0.28, Math.min(0.28, s.tangent.y)));
+    playerEntry.rig.syncVisuals(p, cameraMode, true, selectedWeatherId === 'sunset');
+    camInit = false;
+    return { idx, x: +p.x.toFixed(2), y: +p.y.toFixed(3), z: +p.z.toFixed(2), roadY: +s.pos.y.toFixed(3), surface: p.surface, lat: +p.lateralOffset.toFixed(2) };
+  },
+  stressTestTrack: () => {
+    if (!track || !playerEntry) return null;
+    const s0 = track.samples[0];
+    const p = createCarState(DRIVERS.find((d) => d.isPlayer), track.gridSlots[0]);
+    resetCarToGrid(p, track.gridSlots[0], track);
+    const maxAllowedLat = 7.25 + 1.6 + 7.0 - 1.29;
+    let maxLatHit = 0, clippedWall = false, stuckWall = false, kerbHeightOk = true, minClearance = Infinity;
+    // 1. Hit left barrier at 200 km/h angled 25 deg into wall for 2.5s
+    p.x = s0.pos.x; p.z = s0.pos.z + 30; p.y = s0.pos.y;
+    p.yaw = 0.42; p.speed = 55; p.vx = Math.sin(0.42) * 55; p.vz = Math.cos(0.42) * 55;
+    for (let f = 0; f < 150; f++) {
+      stepCarPhysics(p, { steer: -0.6, throttle: 1, brake: 0 }, FIXED_DT, track, f * FIXED_DT, true, 1.0, 1.0);
+      const qs = track.querySurface(p.x, p.z, p.trackIdx, p.y);
+      maxLatHit = Math.max(maxLatHit, Math.abs(qs.lateral));
+      if (Math.abs(qs.lateral) > maxAllowedLat) clippedWall = true;
+      minClearance = Math.min(minClearance, p.y - (qs.y - 0.015));
+    }
+    if (p.speed < 8) stuckWall = true;
+    const wallSlideSpeedKmh = +(p.speed * 3.6).toFixed(1);
+    // 2. Drive over kerb at first corner
+    const ks = track.samples.find((s) => s.hasKerb && s.isCorner) || track.samples[100];
+    const kq = track.querySurface(ks.pos.x + ks.left.x * 8.4, ks.pos.z + ks.left.z * 8.4, ks.i, ks.pos.y);
+    if (kq.surface === 'kerb' && kq.y < ks.pos.y + 0.03) kerbHeightOk = false;
+    // 3. Drive off-track onto grass/gravel and return to asphalt
+    const offQs = track.querySurface(s0.pos.x + s0.left.x * 11.5, s0.pos.z + 40, s0.i, s0.pos.y);
+    const backQs = track.querySurface(s0.pos.x, s0.pos.z + 40, s0.i, s0.pos.y);
+    return {
+      maxLatHitM: +maxLatHit.toFixed(2),
+      maxAllowedLatM: +maxAllowedLat.toFixed(2),
+      clippedWall,
+      stuckWall,
+      wallSlideSpeedKmh,
+      kerbHeightOk,
+      kerbSurface: kq.surface,
+      kerbDeltaM: +(kq.y - ks.pos.y).toFixed(3),
+      offTrackSurface: offQs.surface,
+      returnedSurface: backQs.surface,
     };
   },
   getTelemetry: () => cars.map((c) => ({

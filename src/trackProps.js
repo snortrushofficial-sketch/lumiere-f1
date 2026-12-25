@@ -169,18 +169,18 @@ export function buildBiomeAndProps({
     trackGroup.add(hutInst, roofInst);
   }
 
-  // --- 3. Tyre Stacks along hairpin barrier walls (1 InstancedMesh draw call!) ---
+  // --- 3. Tyre Stacks flush along outside hairpin barrier walls (1 InstancedMesh draw call, never clips cars!) ---
   const tyreMats = [];
   for (let i = 0; i < numSamples; i += 4) {
     const s = samples[i];
     if (!s.isHairpin && s.absCurvature < 0.010) continue;
     const side = s.curvature >= 0 ? -1 : 1; // outside of corner
-    const p = new THREE.Vector3().copy(s.pos).addScaledVector(s.left, side * (barrierOffset - 0.55));
-    tyreMats.push({ x: p.x, y: p.y + 0.55, z: p.z, red: (i / 4) % 2 === 0 });
+    const p = new THREE.Vector3().copy(s.pos).addScaledVector(s.left, side * (barrierOffset + 0.15));
+    tyreMats.push({ x: p.x, y: p.y + 0.58, z: p.z, red: (i / 4) % 2 === 0 });
     if (tyreMats.length >= 96) break;
   }
   if (tyreMats.length > 0) {
-    const tyreGeo = new THREE.CylinderGeometry(0.68, 0.68, 1.15, 10);
+    const tyreGeo = new THREE.CylinderGeometry(0.62, 0.62, 1.15, 8);
     const tyreInst = new THREE.InstancedMesh(tyreGeo, new THREE.MeshLambertMaterial({ color: 0xffffff }), tyreMats.length);
     tyreMats.forEach((tm, idx) => {
       dummy.position.set(tm.x, tm.y, tm.z);
@@ -232,7 +232,8 @@ export function buildBiomeAndProps({
     for (let i = 36; i < numSamples; i += 48) {
       const s = samples[i];
       const side = (standsPlaced % 2 === 0) ? 1 : -1;
-      const bp = new THREE.Vector3().copy(s.pos).addScaledVector(s.left, side * (barrierOffset + 4.8));
+      const bp = new THREE.Vector3().copy(s.pos).addScaledVector(s.left, side * (barrierOffset + 5.2));
+      if (distanceToCenterline(bp.x, bp.z) < barrierOffset + 3.2) continue;
       const sm = new THREE.Mesh(crowdStripGeo, crowdStripMat);
       sm.position.set(bp.x, bp.y + 1.9, bp.z);
       sm.lookAt(s.pos.x, s.pos.y + 1.9, s.pos.z);
@@ -240,7 +241,7 @@ export function buildBiomeAndProps({
       poles.push({ x: bp.x + s.flatTan.x * 9, y: bp.y + 3.1, z: bp.z + s.flatTan.z * 9 });
       flags.push({ x: bp.x + s.flatTan.x * 9 + 1.3, y: bp.y + 5.5, z: bp.z + s.flatTan.z * 9 });
       standsPlaced++;
-      if (standsPlaced >= (isLowGfx ? 5 : 9)) break;
+      if (standsPlaced >= (isLowGfx ? 5 : 8)) break;
     }
     if (poles.length > 0) {
       const pInst = new THREE.InstancedMesh(poleGeo, trussMat, poles.length);
@@ -261,16 +262,16 @@ export function buildBiomeAndProps({
 
   // --- 6. Natural Low-Poly Rocky Boulders (for desert, forest, rolling hills!) ---
   if (!isStreetNight && !isLowGfx) {
-    const rockCount = isDesert ? 85 : 55;
+    const rockCount = isDesert ? 70 : 48;
     const rockGeo = new THREE.DodecahedronGeometry(1.0, 0);
     const rockMat = new THREE.MeshStandardMaterial({ color: isDesert ? 0xb58f63 : 0x7b7872, roughness: 0.96, metalness: 0.02 });
     const rockInst = new THREE.InstancedMesh(rockGeo, rockMat, rockCount);
     let placed = 0;
     for (let attempt = 0; attempt < 900 && placed < rockCount; attempt++) {
-      const wx = cx + (rand() - 0.5) * 760;
-      const wz = cz + (rand() - 0.5) * 760;
+      const wx = cx + (rand() - 0.5) * 1100;
+      const wz = cz + (rand() - 0.5) * 1100;
       const d = distanceToCenterline(wx, wz);
-      if (d < 28 || d > 360) continue;
+      if (d < 40 || d > 480) continue;
       const wy = sampleRenderedTerrainY(wx, wz);
       const sx = 1.8 + rand() * 5.2, sy = 1.0 + rand() * 3.4, sz = 1.8 + rand() * 4.8;
       dummy.position.set(wx, wy + sy * 0.25, wz);
@@ -284,36 +285,48 @@ export function buildBiomeAndProps({
     trackGroup.add(rockInst);
   }
 
-  // --- 7. Floodlight Masts (Night weather, Street Circuits, & Desert Floodlit GPs!) ---
+  // --- 7. Floodlight Masts (batched glow Points = 1 draw call instead of 30+ sprites!) ---
   if (isNight || isStreetNight || isDesert) {
     const mastPositions = [];
     const step = isLowGfx ? 48 : 30;
     for (let i = 0; i < numSamples; i += step) {
       const s = samples[i];
       const side = (i / step) % 2 === 0 ? 1 : -1;
-      const p = new THREE.Vector3().copy(s.pos).addScaledVector(s.left, side * (barrierOffset + 2.4));
+      const p = new THREE.Vector3().copy(s.pos).addScaledVector(s.left, side * (barrierOffset + 2.8));
+      if (distanceToCenterline(p.x, p.z) < barrierOffset + 1.5) continue;
       mastPositions.push({ p, yaw: Math.atan2(s.left.x, s.left.z) });
     }
-    const poleInst = new THREE.InstancedMesh(new THREE.BoxGeometry(0.32, 16.5, 0.32), trussMat, mastPositions.length);
-    const headInst = new THREE.InstancedMesh(new THREE.BoxGeometry(3.2, 0.9, 1.4), new THREE.MeshBasicMaterial({ color: 0xf8fbff }), mastPositions.length);
-    const glowTex = getLampGlowTex();
-    const glowMat = new THREE.SpriteMaterial({ map: glowTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
-    mastPositions.forEach((mp, idx) => {
-      dummy.position.set(mp.p.x, mp.p.y + 8.2, mp.p.z);
-      dummy.rotation.set(0, mp.yaw, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix();
-      poleInst.setMatrixAt(idx, dummy.matrix);
-      dummy.position.set(mp.p.x, mp.p.y + 16.6, mp.p.z); dummy.updateMatrix();
-      headInst.setMatrixAt(idx, dummy.matrix);
-      if (isNight || isDesert || idx % 2 === 0) {
-        const sp = new THREE.Sprite(glowMat);
-        sp.position.set(mp.p.x, mp.p.y + 16.6, mp.p.z);
-        sp.scale.set(isNight ? 18 : 11, isNight ? 14 : 9, 1);
-        trackGroup.add(sp);
+    if (mastPositions.length > 0) {
+      const poleInst = new THREE.InstancedMesh(new THREE.BoxGeometry(0.32, 16.5, 0.32), trussMat, mastPositions.length);
+      const headInst = new THREE.InstancedMesh(new THREE.BoxGeometry(3.2, 0.9, 1.4), new THREE.MeshBasicMaterial({ color: 0xf8fbff }), mastPositions.length);
+      const glowPts = [];
+      mastPositions.forEach((mp, idx) => {
+        dummy.position.set(mp.p.x, mp.p.y + 8.2, mp.p.z);
+        dummy.rotation.set(0, mp.yaw, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix();
+        poleInst.setMatrixAt(idx, dummy.matrix);
+        dummy.position.set(mp.p.x, mp.p.y + 16.6, mp.p.z); dummy.updateMatrix();
+        headInst.setMatrixAt(idx, dummy.matrix);
+        if (isNight || isDesert || idx % 2 === 0) {
+          glowPts.push(mp.p.x, mp.p.y + 16.6, mp.p.z);
+        }
+      });
+      poleInst.instanceMatrix.needsUpdate = true;
+      headInst.instanceMatrix.needsUpdate = true;
+      trackGroup.add(poleInst, headInst);
+      if (glowPts.length > 0) {
+        const gGeo = new THREE.BufferGeometry();
+        gGeo.setAttribute('position', new THREE.Float32BufferAttribute(glowPts, 3));
+        const gMat = new THREE.PointsMaterial({
+          map: getLampGlowTex(),
+          size: isNight ? 19 : 12,
+          sizeAttenuation: true,
+          transparent: true,
+          depthWrite: false,
+          blending: THREE.AdditiveBlending,
+        });
+        trackGroup.add(new THREE.Points(gGeo, gMat));
       }
-    });
-    poleInst.instanceMatrix.needsUpdate = true;
-    headInst.instanceMatrix.needsUpdate = true;
-    trackGroup.add(poleInst, headInst);
+    }
   }
 
   // --- 8. City Skyscrapers (Night Street Circuits, Monaco, & Distant Park/Lake Skylines!) ---
@@ -326,19 +339,19 @@ export function buildBiomeAndProps({
     const bGeo = new THREE.BoxGeometry(1, 1, 1);
     const bInst = new THREE.InstancedMesh(bGeo, bMat, bCount);
     let placed = 0;
-    const minD = (isStreetNight || isMonaco) ? 32 : 165;
-    const maxD = (isStreetNight || isMonaco) ? 210 : 480;
+    const minD = (isStreetNight || isMonaco) ? 46 : 185;
+    const maxD = (isStreetNight || isMonaco) ? 280 : 580;
     for (let attempt = 0; attempt < 2600 && placed < bCount; attempt++) {
-      const wx = cx + (rand() - 0.5) * 920;
-      const wz = cz + (rand() - 0.5) * 920;
-      if (wx > 8 && wx < 66 && wz > -125 && wz < 65) continue;
-      if (wx < -8 && wx > -56 && wz > -120 && wz < 50) continue;
+      const wx = cx + (rand() - 0.5) * 1400;
+      const wz = cz + (rand() - 0.5) * 1400;
+      if (wx > 4 && wx < 78 && wz > -145 && wz < 85) continue;
+      if (wx < -4 && wx > -72 && wz > -140 && wz < 70) continue;
       const d = distanceToCenterline(wx, wz);
       if (d < minD || d > maxD) continue;
       const wy = sampleRenderedTerrainY(wx, wz);
-      const w = isMonaco ? 18 + rand() * 18 : 20 + rand() * 28;
-      const dep = isMonaco ? 16 + rand() * 16 : 20 + rand() * 28;
-      const h = isMonaco ? 18 + rand() * 34 : 32 + rand() * 88;
+      const w = isMonaco ? 20 + rand() * 20 : 22 + rand() * 32;
+      const dep = isMonaco ? 18 + rand() * 18 : 22 + rand() * 32;
+      const h = isMonaco ? 20 + rand() * 36 : 34 + rand() * 92;
       dummy.position.set(wx, wy + h * 0.5 - 2, wz);
       dummy.rotation.set(0, rand() * Math.PI, 0);
       dummy.scale.set(w, h, dep);
@@ -354,103 +367,142 @@ export function buildBiomeAndProps({
     trackGroup.add(bInst);
   }
 
+  // Helper to place large landmarks safely off the road
+  function safePlaceOffRoad(px, pz, minDist) {
+    if (distanceToCenterline(px, pz) >= minDist) return { x: px, z: pz };
+    for (let r = minDist + 20; r < minDist + 260; r += 30) {
+      for (let a = 0; a < 8; a++) {
+        const ang = (a / 8) * Math.PI * 2;
+        const tx = px + Math.cos(ang) * r, tz = pz + Math.sin(ang) * r;
+        if (distanceToCenterline(tx, tz) >= minDist) return { x: tx, z: tz };
+      }
+    }
+    return null;
+  }
+
   // --- 9. Iconic Giant Glowing Ferris Wheel (Singapore Flyer, Yas Marina, Bahrain!) ---
   if (trackDef.hasFerrisWheel || trackDef.id === 'bahrain') {
-    const fwGroup = new THREE.Group();
-    const wheelCol = trackDef.id === 'singapore' ? 0xa855f7 : trackDef.id === 'bahrain' ? 0xef4444 : 0x38bdf8;
-    const rimMat = new THREE.MeshBasicMaterial({ color: wheelCol });
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(46, 1.8, 8, 36), rimMat);
-    rim.position.y = 54;
-    const innerRim = new THREE.Mesh(new THREE.TorusGeometry(38, 0.7, 6, 32), new THREE.MeshBasicMaterial({ color: 0xe2e8f0 }));
-    innerRim.position.y = 54;
-    const leg1 = new THREE.Mesh(new THREE.BoxGeometry(2.6, 62, 2.6), trussMat);
-    leg1.position.set(-14, 28, 0); leg1.rotation.z = -0.22;
-    const leg2 = leg1.clone(); leg2.position.x = 14; leg2.rotation.z = 0.22;
-    fwGroup.add(rim, innerRim, leg1, leg2);
-    fwGroup.position.set(cx - 125, 0, cz + 185);
-    fwGroup.lookAt(0, 20, 0);
-    trackGroup.add(fwGroup);
+    const fwSpot = safePlaceOffRoad(cx - 175, cz + 210, 56);
+    if (fwSpot) {
+      const fwGroup = new THREE.Group();
+      const wheelCol = trackDef.id === 'singapore' ? 0xa855f7 : trackDef.id === 'bahrain' ? 0xef4444 : 0x38bdf8;
+      const rimMat = new THREE.MeshBasicMaterial({ color: wheelCol });
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(46, 1.8, 8, 36), rimMat);
+      rim.position.y = 54;
+      const innerRim = new THREE.Mesh(new THREE.TorusGeometry(38, 0.7, 6, 32), new THREE.MeshBasicMaterial({ color: 0xe2e8f0 }));
+      innerRim.position.y = 54;
+      const leg1 = new THREE.Mesh(new THREE.BoxGeometry(2.6, 62, 2.6), trussMat);
+      leg1.position.set(-14, 28, 0); leg1.rotation.z = -0.22;
+      const leg2 = leg1.clone(); leg2.position.x = 14; leg2.rotation.z = 0.22;
+      fwGroup.add(rim, innerRim, leg1, leg2);
+      fwGroup.position.set(fwSpot.x, 0, fwSpot.z);
+      fwGroup.lookAt(0, 20, 0);
+      trackGroup.add(fwGroup);
+    }
   }
 
   // --- 10. Bahrain Red-Lit Sakhir Tower Landmark ---
   if (trackDef.id === 'bahrain') {
-    const twGroup = new THREE.Group();
-    const core = new THREE.Mesh(new THREE.CylinderGeometry(7.5, 9.5, 44, 14), trussMat);
-    core.position.y = 22;
-    twGroup.add(core);
-    const bandMat = new THREE.MeshBasicMaterial({ color: 0xff2626 });
-    for (let y = 10; y <= 40; y += 6) {
-      const b = new THREE.Mesh(new THREE.TorusGeometry(8.2 + (44 - y) * 0.04, 0.65, 6, 20), bandMat);
-      b.rotation.x = Math.PI / 2; b.position.y = y;
-      twGroup.add(b);
+    const twSpot = safePlaceOffRoad(-105, 38, 46);
+    if (twSpot) {
+      const twGroup = new THREE.Group();
+      const core = new THREE.Mesh(new THREE.CylinderGeometry(7.5, 9.5, 44, 14), trussMat);
+      core.position.y = 22;
+      twGroup.add(core);
+      const bandMat = new THREE.MeshBasicMaterial({ color: 0xff2626 });
+      for (let y = 10; y <= 40; y += 6) {
+        const b = new THREE.Mesh(new THREE.TorusGeometry(8.2 + (44 - y) * 0.04, 0.65, 6, 20), bandMat);
+        b.rotation.x = Math.PI / 2; b.position.y = y;
+        twGroup.add(b);
+      }
+      twGroup.position.set(twSpot.x, 0, twSpot.z);
+      trackGroup.add(twGroup);
     }
-    twGroup.position.set(-88, 0, 22);
-    trackGroup.add(twGroup);
   }
 
-  // --- 11. Monaco Harbour Sea, Luxury White Yachts & Iconic Tunnel! ---
+  // --- 11. Monaco Harbour Sea, Luxury White Yachts & Wide Zero-Clip Tunnel! ---
   if (isMonaco) {
     const sea = new THREE.Mesh(
-      new THREE.PlaneGeometry(780, 520),
-      new THREE.MeshStandardMaterial({ color: 0x0b6fa4, roughness: 0.14, metalness: 0.35, envMapIntensity: 1.5 })
+      new THREE.PlaneGeometry(1100, 680),
+      new THREE.MeshStandardMaterial({ color: 0x0b6fa4, roughness: 0.14, metalness: 0.35, envMapIntensity: 1.4 })
     );
     sea.rotation.x = -Math.PI / 2;
-    sea.position.set(cx - 260, -1.6, cz - 260);
+    sea.position.set(cx - 420, -2.0, cz - 420);
     trackGroup.add(sea);
-    // White moored yachts along harbourfront
     const yachtHull = new THREE.InstancedMesh(new THREE.BoxGeometry(5.8, 2.8, 17), new THREE.MeshLambertMaterial({ color: 0xf8fafc }), 14);
     const yachtDeck = new THREE.InstancedMesh(new THREE.BoxGeometry(4.0, 2.2, 8.5), new THREE.MeshLambertMaterial({ color: 0xe2e8f0 }), 14);
+    let yPlaced = 0;
     for (let i = 0; i < 14; i++) {
-      const yx = -65 - (i % 7) * 32;
-      const yz = -205 - Math.floor(i / 7) * 42;
-      dummy.position.set(yx, -0.3, yz); dummy.rotation.set(0, 0.28 + (i % 3) * 0.15, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix();
-      yachtHull.setMatrixAt(i, dummy.matrix);
-      dummy.position.y = 1.9; dummy.updateMatrix();
-      yachtDeck.setMatrixAt(i, dummy.matrix);
+      const yx = cx - 260 - (i % 7) * 34;
+      const yz = cz - 280 - Math.floor(i / 7) * 46;
+      if (distanceToCenterline(yx, yz) < 42) continue;
+      dummy.position.set(yx, -0.6, yz); dummy.rotation.set(0, 0.28 + (i % 3) * 0.15, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix();
+      yachtHull.setMatrixAt(yPlaced, dummy.matrix);
+      dummy.position.y = 1.6; dummy.updateMatrix();
+      yachtDeck.setMatrixAt(yPlaced++, dummy.matrix);
     }
+    yachtHull.count = yPlaced;
+    yachtDeck.count = yPlaced;
     yachtHull.instanceMatrix.needsUpdate = true;
     yachtDeck.instanceMatrix.needsUpdate = true;
     trackGroup.add(yachtHull, yachtDeck);
 
-    // Iconic Monaco Lit Tunnel over back harbour section!
+    // Wide Monaco Lit Tunnel (radius 16.8m sits strictly OUTSIDE barrier so cars can never clip wall!)
     const tStart = Math.round(numSamples * 0.44);
     const tLen = Math.round(numSamples * 0.10);
     const archMat = new THREE.MeshLambertMaterial({ color: 0x334155, side: THREE.DoubleSide });
     const ledMat = new THREE.MeshBasicMaterial({ color: 0xfff7dc });
+    const archGeo = new THREE.CylinderGeometry(16.8, 16.8, 16.0, 12, 1, true, 0, Math.PI);
+    archGeo.rotateZ(Math.PI / 2); archGeo.rotateY(Math.PI / 2);
+    const ledGeo = new THREE.BoxGeometry(1.4, 0.18, 12.0);
+    const archCount = Math.ceil(tLen / 4);
+    const archInst = new THREE.InstancedMesh(archGeo, archMat, archCount);
+    const ledInst = new THREE.InstancedMesh(ledGeo, ledMat, archCount);
+    let aIdx = 0;
     for (let k = 0; k < tLen; k += 4) {
       const s = samples[(tStart + k) % numSamples];
-      const segG = new THREE.Group();
-      const arch = new THREE.Mesh(new THREE.CylinderGeometry(10.2, 10.2, 10.5, 14, 1, true, 0, Math.PI), archMat);
-      arch.rotation.z = Math.PI / 2; arch.rotation.y = Math.PI / 2;
-      const led = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.16, 8.6), ledMat);
-      led.position.y = 9.4;
-      segG.add(arch, led);
-      segG.position.copy(s.pos);
-      segG.lookAt(s.pos.x + s.flatTan.x * 10, s.pos.y, s.pos.z + s.flatTan.z * 10);
-      trackGroup.add(segG);
+      const yaw = Math.atan2(s.flatTan.x, s.flatTan.z);
+      dummy.position.set(s.pos.x, s.pos.y, s.pos.z);
+      dummy.rotation.set(0, yaw, 0); dummy.scale.set(1, 0.62, 1); dummy.updateMatrix();
+      archInst.setMatrixAt(aIdx, dummy.matrix);
+      dummy.position.set(s.pos.x, s.pos.y + 9.8, s.pos.z);
+      dummy.scale.set(1, 1, 1); dummy.updateMatrix();
+      ledInst.setMatrixAt(aIdx++, dummy.matrix);
     }
+    archInst.count = aIdx; ledInst.count = aIdx;
+    archInst.instanceMatrix.needsUpdate = true;
+    ledInst.instanceMatrix.needsUpdate = true;
+    trackGroup.add(archInst, ledInst);
   }
 
   // --- 12. Shimmering Infield Lake (Silverstone, Melbourne, Montreal!) ---
   if (isParkLake || trackDef.hasLake) {
     const lakeMat = new THREE.MeshStandardMaterial({
-      color: isNight ? 0x163858 : 0x2279a8, roughness: 0.12, metalness: 0.42, envMapIntensity: 1.45,
+      color: isNight ? 0x163858 : 0x2279a8, roughness: 0.12, metalness: 0.42, envMapIntensity: 1.4,
     });
-    const lake = new THREE.Mesh(new THREE.CircleGeometry(isParkLake ? 92 : 48, 28), lakeMat);
+    const lake = new THREE.Mesh(new THREE.CircleGeometry(isParkLake ? 130 : 64, 24), lakeMat);
     lake.rotation.x = -Math.PI / 2;
-    lake.position.set(cx + (isParkLake ? 22 : 12), -0.32, cz);
+    lake.position.set(cx + (isParkLake ? 22 : 12), -1.15, cz);
     trackGroup.add(lake);
   }
 
-  // --- 13. Suzuka Figure-8 Overpass Bridge Deck Support Pillars ---
+  // --- 13. Suzuka Figure-8 Overpass Bridge Support Columns (strictly OUTSIDE lower road!) ---
   if (trackDef.hasBridge) {
     const pMat = new THREE.MeshLambertMaterial({ color: 0x94a3b8 });
-    const bridgeIdx = [Math.round(numSamples * 0.56), Math.round(numSamples * 0.58), Math.round(numSamples * 0.60)];
+    const bridgeIdx = [Math.round(numSamples * 0.56), Math.round(numSamples * 0.59)];
+    const colGeo = new THREE.CylinderGeometry(1.1, 1.3, 1.0, 8);
     for (const bi of bridgeIdx) {
       const s = samples[bi % numSamples];
-      const pil = new THREE.Mesh(new THREE.BoxGeometry(14, Math.max(2, s.pos.y + 1), 1.8), pMat);
-      pil.position.set(s.pos.x, s.pos.y * 0.5 - 0.5, s.pos.z);
-      trackGroup.add(pil);
+      const h = Math.max(4, s.pos.y + 1.0);
+      for (const side of [-1, 1]) {
+        const px = s.pos.x + s.left.x * side * 12.2;
+        const pz = s.pos.z + s.left.z * side * 12.2;
+        if (distanceToCenterline(px, pz) < 10.5) continue;
+        const col = new THREE.Mesh(colGeo, pMat);
+        col.scale.set(1, h, 1);
+        col.position.set(px, s.pos.y - h * 0.5 - 0.15, pz);
+        trackGroup.add(col);
+      }
     }
   }
 }

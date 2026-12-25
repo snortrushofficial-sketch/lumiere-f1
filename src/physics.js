@@ -131,7 +131,7 @@ export function getCarVectors(yaw) {
 }
 
 // Fixed-timestep physics step — EXACT SAME function & CAR_SPEC for Player and AI!
-export function stepCarPhysics(state, input, dt, track, raceTime, raceActive, steerSensitivity = 1.0, weatherGripMult = 1.0) {
+export function stepCarPhysics(state, input, dt, track, raceTime, raceActive, steerSensitivity = 1.0, weatherGripMult = 1.0, totalLaps = RACE_LAPS) {
   // Smooth two-stage progressive steering (under 120ms to full lock, zero dead zone, silky return!)
   state.steerTarget = Math.max(-1, Math.min(1, input.steer));
   const diff = state.steerTarget - state.steer;
@@ -373,7 +373,7 @@ export function stepCarPhysics(state, input, dt, track, raceTime, raceActive, st
         }
         state.lapStartTime = raceTime;
         state.sectorPassed = 0;
-        if (state.lap >= RACE_LAPS && !state.finished) {
+        if (state.lap >= totalLaps && !state.finished) {
           state.finished = true;
           state.finishTime = raceTime;
         } else {

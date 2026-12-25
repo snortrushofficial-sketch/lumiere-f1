@@ -74,18 +74,18 @@
     </div>
   </div>
 
-  <!-- Separate Track Select Screen -->
+  <!-- Separate Track Select Screen (All 24 Formula 1 Grand Prix Circuits!) -->
   <div id="track-select-overlay" class="overlay modal-overlay hidden">
-    <div class="track-select-panel">
+    <div class="track-select-panel track-select-24">
       <div class="track-select-header">
-        <h2>Select Circuit</h2>
+        <h2>2027 Calendar &middot; 24 Circuits</h2>
         <button id="btn-tracks-close" class="btn btn-glass" type="button">DONE</button>
       </div>
-      <div id="track-cards" class="track-cards"></div>
+      <div id="track-cards" class="track-cards track-cards-24"></div>
     </div>
   </div>
 
-  <!-- Separate Weather / Race Setup Screen -->
+  <!-- Separate Weather / Laps / Race Setup Screen -->
   <div id="setup-overlay" class="overlay modal-overlay hidden">
     <div class="setup-panel">
       <div class="track-select-header">
@@ -93,30 +93,43 @@
         <button id="btn-setup-close" class="btn btn-glass" type="button">BACK</button>
       </div>
       <div class="setup-summary">
-        <div><span class="stat-label">Circuit</span><strong id="setup-track-name">Circuit du Soleil</strong></div>
-        <div><span class="stat-label">Distance</span><strong>3 Laps &middot; 12 Cars</strong></div>
+        <div><span class="stat-label">Circuit</span><strong id="setup-track-name">Spa-Francorchamps</strong></div>
+        <div>
+          <span class="stat-label">Laps</span>
+          <div class="laps-row" role="group" aria-label="Lap count">
+            <button class="lap-chip" data-laps="1" type="button">1</button>
+            <button class="lap-chip active" data-laps="3" type="button">3</button>
+            <button class="lap-chip" data-laps="5" type="button">5</button>
+            <button class="lap-chip" data-laps="10" type="button">10</button>
+          </div>
+        </div>
         <div><span class="stat-label">Camera</span><button id="btn-setup-cam" class="chip-btn" type="button">Cockpit</button></div>
       </div>
-      <div class="weather-grid" role="group" aria-label="Weather conditions">
+      <div class="weather-grid weather-grid-5" role="group" aria-label="Weather conditions">
         <button class="weather-card active" data-weather="sunny" type="button">
           <div class="weather-swatch sw-sunny"></div>
           <strong>Sunny</strong>
-          <span>Dry tarmac &middot; 100% grip</span>
+          <span>100% grip</span>
         </button>
         <button class="weather-card" data-weather="cloudy" type="button">
           <div class="weather-swatch sw-cloudy"></div>
           <strong>Cloudy</strong>
-          <span>Soft overcast &middot; 98% grip</span>
+          <span>98% grip</span>
         </button>
         <button class="weather-card" data-weather="sunset" type="button">
           <div class="weather-swatch sw-sunset"></div>
           <strong>Sunset</strong>
-          <span>Golden hour &middot; 100% grip</span>
+          <span>100% grip</span>
+        </button>
+        <button class="weather-card" data-weather="night" type="button">
+          <div class="weather-swatch sw-night"></div>
+          <strong>Night</strong>
+          <span>Floodlights</span>
         </button>
         <button class="weather-card" data-weather="rain" type="button">
           <div class="weather-swatch sw-rain"></div>
           <strong>Rain</strong>
-          <span>Wet spray &middot; 84% grip</span>
+          <span>84% grip</span>
         </button>
       </div>
       <div class="setup-footer">

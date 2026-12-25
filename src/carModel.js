@@ -489,26 +489,36 @@ export async function createF1CarRig(driverCfg, url, isLowGfx = false, isWet = f
       ? new THREE.MeshLambertMaterial({ color: driverCfg.accent })
       : new THREE.MeshPhysicalMaterial({ color: driverCfg.accent, roughness: 0.22, metalness: 0.25, clearcoat: 0.9, clearcoatRoughness: 0.1 }),
     carbon: isLowGfx
-      ? new THREE.MeshLambertMaterial({ color: 0x1d222b })
-      : new THREE.MeshStandardMaterial({ color: 0x202630, roughness: 0.48, metalness: 0.38, envMapIntensity: 1.0 }),
+      ? new THREE.MeshLambertMaterial({ color: 0x12161d })
+      : new THREE.MeshStandardMaterial({
+          color: 0x141820,
+          roughness: isWet ? 0.56 : 0.48,
+          metalness: isWet ? 0.12 : 0.22,
+          envMapIntensity: isWet ? 0.22 : 0.48,
+        }),
     detail: isLowGfx
-      ? new THREE.MeshLambertMaterial({ color: 0x3b4452 })
-      : new THREE.MeshStandardMaterial({ color: 0x424c5c, roughness: 0.38, metalness: 0.62, envMapIntensity: 1.15 }),
+      ? new THREE.MeshLambertMaterial({ color: 0x262c36 })
+      : new THREE.MeshStandardMaterial({
+          color: 0x242a34,
+          roughness: isWet ? 0.46 : 0.40,
+          metalness: isWet ? 0.25 : 0.42,
+          envMapIntensity: isWet ? 0.28 : 0.60,
+        }),
     mirror: isLowGfx
       ? new THREE.MeshLambertMaterial({ color: 0x5c7a96 })
-      : new THREE.MeshPhysicalMaterial({ color: 0x202e3e, roughness: 0.04, metalness: 0.94, clearcoat: 1.0, envMapIntensity: 1.65 }),
+      : new THREE.MeshPhysicalMaterial({ color: 0x202e3e, roughness: 0.04, metalness: 0.94, clearcoat: 1.0, envMapIntensity: 1.4 }),
     hub: isLowGfx
       ? new THREE.MeshLambertMaterial({ color: 0x465264 })
-      : new THREE.MeshStandardMaterial({ color: 0x6e7b8e, metalness: 0.88, roughness: 0.22, envMapIntensity: 1.45 }),
+      : new THREE.MeshStandardMaterial({ color: 0x627084, metalness: 0.85, roughness: 0.24, envMapIntensity: 1.15 }),
     paint: isLowGfx
-      ? new THREE.MeshPhongMaterial({ color: 0x202530, specular: 0x7c8ca0, shininess: 78 })
+      ? new THREE.MeshPhongMaterial({ color: 0x0d1015, specular: isWet ? 0x1c232d : 0x3a4454, shininess: isWet ? 28 : 52 })
       : new THREE.MeshPhysicalMaterial({
-          color: 0x252b36,
-          metalness: 0.46,
-          roughness: 0.18,
-          clearcoat: 1.0,
-          clearcoatRoughness: 0.06,
-          envMapIntensity: 1.75,
+          color: 0x0a0c10,
+          metalness: isWet ? 0.05 : 0.10,
+          roughness: isWet ? 0.34 : 0.28,
+          clearcoat: isWet ? 0.22 : 0.42,
+          clearcoatRoughness: isWet ? 0.26 : 0.18,
+          envMapIntensity: isWet ? 0.18 : 0.38,
         }),
   };
 

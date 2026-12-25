@@ -1,0 +1,456 @@
+import * as THREE from 'three';
+
+function mulberry32(a) {
+  return function () {
+    a |= 0; a = (a + 0x6d2b79f5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+let cachedMonacoTex = null;
+function getMonacoFacadeTex() {
+  if (cachedMonacoTex) return cachedMonacoTex;
+  const c = document.createElement('canvas');
+  c.width = 512; c.height = 512;
+  const ctx = c.getContext('2d');
+  const palettes = ['#f5e6d3', '#e8c4a2', '#f2dcb8', '#dfb28c', '#ede4d8'];
+  for (let b = 0; b < 4; b++) {
+    ctx.fillStyle = palettes[b % palettes.length];
+    ctx.fillRect(b * 128, 0, 128, 512);
+    ctx.fillStyle = 'rgba(0,0,0,0.08)';
+    ctx.fillRect(b * 128 + 124, 0, 4, 512);
+    for (let fy = 24; fy < 490; fy += 54) {
+      for (let wx = b * 128 + 14; wx < (b + 1) * 128 - 18; wx += 34) {
+        ctx.fillStyle = '#36556f';
+        ctx.fillRect(wx, fy, 18, 28);
+        ctx.fillStyle = '#8aa2b5';
+        ctx.fillRect(wx + 2, fy + 2, 14, 10);
+        // Balcony rail
+        ctx.fillStyle = '#e8eaed';
+        ctx.fillRect(wx - 4, fy + 24, 26, 6);
+        ctx.fillStyle = '#475569';
+        ctx.fillRect(wx - 4, fy + 20, 26, 2);
+      }
+    }
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  cachedMonacoTex = tex;
+  return tex;
+}
+
+const screenTexCache = new Map();
+function getBigScreenTex(trackDef) {
+  if (screenTexCache.has(trackDef.id)) return screenTexCache.get(trackDef.id);
+  const c = document.createElement('canvas');
+  c.width = 512; c.height = 256;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#0a0f1a';
+  ctx.fillRect(0, 0, 512, 256);
+  ctx.fillStyle = trackDef.bannerAccent || '#e62b2d';
+  ctx.fillRect(0, 0, 512, 14);
+  ctx.fillStyle = '#f8fafc';
+  ctx.font = '800 34px sans-serif';
+  ctx.fillText(`LUMIERE LIVE  ·  ${trackDef.shortName.toUpperCase()}`, 22, 54);
+  ctx.fillStyle = '#22c55e';
+  ctx.fillRect(22, 68, 468, 4);
+  const rows = ['1  MOR   1:24.812', '2  CHE   +0.184', '3  LIN   +0.421', '4  SIL   +0.785', '5  YOU   TRACK LIVE'];
+  ctx.font = '700 26px monospace';
+  rows.forEach((r, idx) => {
+    ctx.fillStyle = idx === 4 ? '#facc15' : '#cbd5e1';
+    ctx.fillText(r, 26, 108 + idx * 32);
+  });
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  screenTexCache.set(trackDef.id, tex);
+  return tex;
+}
+
+function getFlagBannerTex(trackDef) {
+  const cols = trackDef.flag?.colors || ['#e62b2d', '#f8fafc', '#0f172a'];
+  const c = document.createElement('canvas');
+  c.width = 128; c.height = 64;
+  const ctx = c.getContext('2d');
+  const h = 64 / cols.length;
+  cols.forEach((col, i) => { ctx.fillStyle = col; ctx.fillRect(0, i * h, 128, h + 1); });
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+let cachedLampGlowTex = null;
+function getLampGlowTex() {
+  if (cachedLampGlowTex) return cachedLampGlowTex;
+  const c = document.createElement('canvas');
+  c.width = 64; c.height = 64;
+  const ctx = c.getContext('2d');
+  const g = ctx.createRadialGradient(32, 32, 2, 32, 32, 30);
+  g.addColorStop(0.0, 'rgba(255,252,240,1.0)');
+  g.addColorStop(0.32, 'rgba(235,244,255,0.68)');
+  g.addColorStop(0.7, 'rgba(180,210,255,0.18)');
+  g.addColorStop(1.0, 'rgba(180,210,255,0.0)');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, 64, 64);
+  cachedLampGlowTex = new THREE.CanvasTexture(c);
+  return cachedLampGlowTex;
+}
+
+export function buildBiomeAndProps({
+  trackGroup, samples, numSamples, barrierOffset, trackDef, weatherDef, isLowGfx,
+  texLoader, getCachedTex, distanceToCenterline, sampleRenderedTerrainY, crowdTex,
+}) {
+  const biome = trackDef.biome || 'modern';
+  const isDesert = biome === 'desert';
+  const isStreetNight = biome === 'street_night';
+  const isMonaco = biome === 'monaco';
+  const isParkLake = biome === 'park_lake';
+  const isNight = Boolean(weatherDef.isNight);
+  const rand = mulberry32(trackDef.id.split('').reduce((a, ch) => a * 31 + ch.charCodeAt(0), 7));
+  const dummy = new THREE.Object3D();
+  const tint = new THREE.Color();
+
+  // Compute circuit center & bounding box for lakes/harbours/skyline placement
+  let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+  for (let i = 0; i < numSamples; i += 4) {
+    const p = samples[i].pos;
+    if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x;
+    if (p.z < minZ) minZ = p.z; if (p.z > maxZ) maxZ = p.z;
+  }
+  const cx = (minX + maxX) * 0.5;
+  const cz = (minZ + maxZ) * 0.5;
+
+  // --- 1. Big LED Race Screens (2 iconic gantry screens per track!) ---
+  const screenTex = getBigScreenTex(trackDef);
+  const screenMat = new THREE.MeshBasicMaterial({ map: screenTex, side: THREE.DoubleSide });
+  const trussMat = new THREE.MeshLambertMaterial({ color: 0x334155 });
+  const screenIndices = [Math.round(numSamples * 0.08), Math.round(numSamples * 0.48)];
+  for (const si of screenIndices) {
+    const s = samples[si % numSamples];
+    const side = si === screenIndices[0] ? 1 : -1;
+    const base = new THREE.Vector3().copy(s.pos).addScaledVector(s.left, side * (barrierOffset + 6.5));
+    const g = new THREE.Group();
+    const scr = new THREE.Mesh(new THREE.PlaneGeometry(14.0, 7.2), screenMat);
+    scr.position.set(0, 10.6, 0);
+    const frame = new THREE.Mesh(new THREE.BoxGeometry(14.6, 7.8, 0.55), trussMat);
+    frame.position.set(0, 10.6, -0.35);
+    const p1 = new THREE.Mesh(new THREE.BoxGeometry(0.65, 11.2, 0.65), trussMat);
+    p1.position.set(-5.2, 5.2, -0.4);
+    const p2 = p1.clone(); p2.position.x = 5.2;
+    g.add(scr, frame, p1, p2);
+    g.position.copy(base);
+    g.lookAt(s.pos.x - s.flatTan.x * 24, s.pos.y + 8.0, s.pos.z - s.flatTan.z * 24);
+    trackGroup.add(g);
+  }
+
+  // --- 2. Marshal Posts at corner exits (1 InstancedMesh body + orange flag roof!) ---
+  const marshalPositions = [];
+  for (let i = 16; i < numSamples; i += 52) {
+    const s = samples[i];
+    if (!s.isCorner && marshalPositions.length > 0) continue;
+    const side = (i % 104 === 16) ? 1 : -1;
+    const pos = new THREE.Vector3().copy(s.pos).addScaledVector(s.left, side * (barrierOffset + 3.0));
+    marshalPositions.push({ pos, yaw: Math.atan2(s.left.x, s.left.z) });
+    if (marshalPositions.length >= 10) break;
+  }
+  if (marshalPositions.length > 0) {
+    const hutInst = new THREE.InstancedMesh(new THREE.BoxGeometry(2.6, 2.5, 2.6), new THREE.MeshLambertMaterial({ color: 0xe2e8f0 }), marshalPositions.length);
+    const roofInst = new THREE.InstancedMesh(new THREE.BoxGeometry(3.0, 0.32, 3.0), new THREE.MeshLambertMaterial({ color: 0xf97316 }), marshalPositions.length);
+    marshalPositions.forEach((mp, idx) => {
+      dummy.position.set(mp.pos.x, mp.pos.y + 1.25, mp.pos.z);
+      dummy.rotation.set(0, mp.yaw, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix();
+      hutInst.setMatrixAt(idx, dummy.matrix);
+      dummy.position.y = mp.pos.y + 2.65; dummy.updateMatrix();
+      roofInst.setMatrixAt(idx, dummy.matrix);
+    });
+    hutInst.instanceMatrix.needsUpdate = true;
+    roofInst.instanceMatrix.needsUpdate = true;
+    trackGroup.add(hutInst, roofInst);
+  }
+
+  // --- 3. Tyre Stacks along hairpin barrier walls (1 InstancedMesh draw call!) ---
+  const tyreMats = [];
+  for (let i = 0; i < numSamples; i += 4) {
+    const s = samples[i];
+    if (!s.isHairpin && s.absCurvature < 0.010) continue;
+    const side = s.curvature >= 0 ? -1 : 1; // outside of corner
+    const p = new THREE.Vector3().copy(s.pos).addScaledVector(s.left, side * (barrierOffset - 0.55));
+    tyreMats.push({ x: p.x, y: p.y + 0.55, z: p.z, red: (i / 4) % 2 === 0 });
+    if (tyreMats.length >= 96) break;
+  }
+  if (tyreMats.length > 0) {
+    const tyreGeo = new THREE.CylinderGeometry(0.68, 0.68, 1.15, 10);
+    const tyreInst = new THREE.InstancedMesh(tyreGeo, new THREE.MeshLambertMaterial({ color: 0xffffff }), tyreMats.length);
+    tyreMats.forEach((tm, idx) => {
+      dummy.position.set(tm.x, tm.y, tm.z);
+      dummy.rotation.set(0, 0, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix();
+      tyreInst.setMatrixAt(idx, dummy.matrix);
+      tint.setHex(tm.red ? 0xdc2626 : 0xf1f5f9);
+      tyreInst.setColorAt(idx, tint);
+    });
+    tyreInst.instanceMatrix.needsUpdate = true;
+    if (tyreInst.instanceColor) tyreInst.instanceColor.needsUpdate = true;
+    trackGroup.add(tyreInst);
+  }
+
+  // --- 4. Pit Crew Figures along the pit building apron (instanced, zero FPS cost!) ---
+  {
+    const crewCount = isLowGfx ? 14 : 28;
+    const bodyGeo = new THREE.CylinderGeometry(0.24, 0.28, 1.35, 6);
+    const headGeo = new THREE.SphereGeometry(0.22, 6, 5);
+    const crewBody = new THREE.InstancedMesh(bodyGeo, new THREE.MeshLambertMaterial({ color: 0xffffff }), crewCount);
+    const crewHead = new THREE.InstancedMesh(headGeo, new THREE.MeshLambertMaterial({ color: 0xf8fafc }), crewCount);
+    const teamCols = [0xe62b2d, 0xea580c, 0x06b6d4, 0x1d4ed8, 0x065f46, 0xfacc15];
+    for (let i = 0; i < crewCount; i++) {
+      const z = -76 + (i / crewCount) * 86;
+      const x = -22.2 + (i % 3) * 0.9;
+      dummy.position.set(x, 0.68, z); dummy.rotation.set(0, 0, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix();
+      crewBody.setMatrixAt(i, dummy.matrix);
+      tint.setHex(teamCols[i % teamCols.length]);
+      crewBody.setColorAt(i, tint);
+      dummy.position.set(x, 1.56, z); dummy.updateMatrix();
+      crewHead.setMatrixAt(i, dummy.matrix);
+    }
+    crewBody.instanceMatrix.needsUpdate = true;
+    if (crewBody.instanceColor) crewBody.instanceColor.needsUpdate = true;
+    crewHead.instanceMatrix.needsUpdate = true;
+    trackGroup.add(crewBody, crewHead);
+  }
+
+  // --- 5. Behind-Fence Corner Spectators + Fluttering Country Flag Poles ---
+  {
+    const crowdStripGeo = new THREE.PlaneGeometry(24, 3.8);
+    const crowdStripMat = new THREE.MeshBasicMaterial({ map: crowdTex, side: THREE.DoubleSide });
+    const flagTex = getFlagBannerTex(trackDef);
+    const flagGeo = new THREE.PlaneGeometry(2.6, 1.3);
+    const flagMat = new THREE.MeshBasicMaterial({ map: flagTex, side: THREE.DoubleSide });
+    const poleGeo = new THREE.CylinderGeometry(0.06, 0.08, 6.2, 5);
+    const poles = [];
+    const flags = [];
+    let standsPlaced = 0;
+    for (let i = 36; i < numSamples; i += 48) {
+      const s = samples[i];
+      const side = (standsPlaced % 2 === 0) ? 1 : -1;
+      const bp = new THREE.Vector3().copy(s.pos).addScaledVector(s.left, side * (barrierOffset + 4.8));
+      const sm = new THREE.Mesh(crowdStripGeo, crowdStripMat);
+      sm.position.set(bp.x, bp.y + 1.9, bp.z);
+      sm.lookAt(s.pos.x, s.pos.y + 1.9, s.pos.z);
+      trackGroup.add(sm);
+      poles.push({ x: bp.x + s.flatTan.x * 9, y: bp.y + 3.1, z: bp.z + s.flatTan.z * 9 });
+      flags.push({ x: bp.x + s.flatTan.x * 9 + 1.3, y: bp.y + 5.5, z: bp.z + s.flatTan.z * 9 });
+      standsPlaced++;
+      if (standsPlaced >= (isLowGfx ? 5 : 9)) break;
+    }
+    if (poles.length > 0) {
+      const pInst = new THREE.InstancedMesh(poleGeo, trussMat, poles.length);
+      const fInst = new THREE.InstancedMesh(flagGeo, flagMat, flags.length);
+      poles.forEach((p, idx) => {
+        dummy.position.set(p.x, p.y, p.z); dummy.rotation.set(0, 0, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix();
+        pInst.setMatrixAt(idx, dummy.matrix);
+      });
+      flags.forEach((f, idx) => {
+        dummy.position.set(f.x, f.y, f.z); dummy.rotation.set(0, idx * 0.6, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix();
+        fInst.setMatrixAt(idx, dummy.matrix);
+      });
+      pInst.instanceMatrix.needsUpdate = true;
+      fInst.instanceMatrix.needsUpdate = true;
+      trackGroup.add(pInst, fInst);
+    }
+  }
+
+  // --- 6. Natural Low-Poly Rocky Boulders (for desert, forest, rolling hills!) ---
+  if (!isStreetNight && !isLowGfx) {
+    const rockCount = isDesert ? 85 : 55;
+    const rockGeo = new THREE.DodecahedronGeometry(1.0, 0);
+    const rockMat = new THREE.MeshStandardMaterial({ color: isDesert ? 0xb58f63 : 0x7b7872, roughness: 0.96, metalness: 0.02 });
+    const rockInst = new THREE.InstancedMesh(rockGeo, rockMat, rockCount);
+    let placed = 0;
+    for (let attempt = 0; attempt < 900 && placed < rockCount; attempt++) {
+      const wx = cx + (rand() - 0.5) * 760;
+      const wz = cz + (rand() - 0.5) * 760;
+      const d = distanceToCenterline(wx, wz);
+      if (d < 28 || d > 360) continue;
+      const wy = sampleRenderedTerrainY(wx, wz);
+      const sx = 1.8 + rand() * 5.2, sy = 1.0 + rand() * 3.4, sz = 1.8 + rand() * 4.8;
+      dummy.position.set(wx, wy + sy * 0.25, wz);
+      dummy.rotation.set(rand() * 0.5, rand() * Math.PI * 2, rand() * 0.5);
+      dummy.scale.set(sx, sy, sz);
+      dummy.updateMatrix();
+      rockInst.setMatrixAt(placed++, dummy.matrix);
+    }
+    rockInst.count = placed;
+    rockInst.instanceMatrix.needsUpdate = true;
+    trackGroup.add(rockInst);
+  }
+
+  // --- 7. Floodlight Masts (Night weather, Street Circuits, & Desert Floodlit GPs!) ---
+  if (isNight || isStreetNight || isDesert) {
+    const mastPositions = [];
+    const step = isLowGfx ? 48 : 30;
+    for (let i = 0; i < numSamples; i += step) {
+      const s = samples[i];
+      const side = (i / step) % 2 === 0 ? 1 : -1;
+      const p = new THREE.Vector3().copy(s.pos).addScaledVector(s.left, side * (barrierOffset + 2.4));
+      mastPositions.push({ p, yaw: Math.atan2(s.left.x, s.left.z) });
+    }
+    const poleInst = new THREE.InstancedMesh(new THREE.BoxGeometry(0.32, 16.5, 0.32), trussMat, mastPositions.length);
+    const headInst = new THREE.InstancedMesh(new THREE.BoxGeometry(3.2, 0.9, 1.4), new THREE.MeshBasicMaterial({ color: 0xf8fbff }), mastPositions.length);
+    const glowTex = getLampGlowTex();
+    const glowMat = new THREE.SpriteMaterial({ map: glowTex, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+    mastPositions.forEach((mp, idx) => {
+      dummy.position.set(mp.p.x, mp.p.y + 8.2, mp.p.z);
+      dummy.rotation.set(0, mp.yaw, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix();
+      poleInst.setMatrixAt(idx, dummy.matrix);
+      dummy.position.set(mp.p.x, mp.p.y + 16.6, mp.p.z); dummy.updateMatrix();
+      headInst.setMatrixAt(idx, dummy.matrix);
+      if (isNight || isDesert || idx % 2 === 0) {
+        const sp = new THREE.Sprite(glowMat);
+        sp.position.set(mp.p.x, mp.p.y + 16.6, mp.p.z);
+        sp.scale.set(isNight ? 18 : 11, isNight ? 14 : 9, 1);
+        trackGroup.add(sp);
+      }
+    });
+    poleInst.instanceMatrix.needsUpdate = true;
+    headInst.instanceMatrix.needsUpdate = true;
+    trackGroup.add(poleInst, headInst);
+  }
+
+  // --- 8. City Skyscrapers (Night Street Circuits, Monaco, & Distant Park/Lake Skylines!) ---
+  if (isStreetNight || isMonaco || isParkLake || biome === 'modern') {
+    const facadeTex = isMonaco ? getMonacoFacadeTex() : getCachedTex(texLoader, '/textures/city_facade.jpg', 1, 2, true, 2);
+    const bMat = isNight || isStreetNight
+      ? new THREE.MeshBasicMaterial({ map: facadeTex, color: isNight ? 0xe8f0ff : 0xffffff })
+      : new THREE.MeshLambertMaterial({ map: facadeTex });
+    const bCount = isLowGfx ? 28 : (isStreetNight || isMonaco) ? 72 : 34;
+    const bGeo = new THREE.BoxGeometry(1, 1, 1);
+    const bInst = new THREE.InstancedMesh(bGeo, bMat, bCount);
+    let placed = 0;
+    const minD = (isStreetNight || isMonaco) ? 32 : 165;
+    const maxD = (isStreetNight || isMonaco) ? 210 : 480;
+    for (let attempt = 0; attempt < 2600 && placed < bCount; attempt++) {
+      const wx = cx + (rand() - 0.5) * 920;
+      const wz = cz + (rand() - 0.5) * 920;
+      if (wx > 8 && wx < 66 && wz > -125 && wz < 65) continue;
+      if (wx < -8 && wx > -56 && wz > -120 && wz < 50) continue;
+      const d = distanceToCenterline(wx, wz);
+      if (d < minD || d > maxD) continue;
+      const wy = sampleRenderedTerrainY(wx, wz);
+      const w = isMonaco ? 18 + rand() * 18 : 20 + rand() * 28;
+      const dep = isMonaco ? 16 + rand() * 16 : 20 + rand() * 28;
+      const h = isMonaco ? 18 + rand() * 34 : 32 + rand() * 88;
+      dummy.position.set(wx, wy + h * 0.5 - 2, wz);
+      dummy.rotation.set(0, rand() * Math.PI, 0);
+      dummy.scale.set(w, h, dep);
+      dummy.updateMatrix();
+      bInst.setMatrixAt(placed, dummy.matrix);
+      const shade = isNight ? 0.85 + rand() * 0.25 : 0.88 + rand() * 0.16;
+      tint.setRGB(shade, shade, shade * (isNight ? 1.06 : 1.0));
+      bInst.setColorAt(placed++, tint);
+    }
+    bInst.count = placed;
+    bInst.instanceMatrix.needsUpdate = true;
+    if (bInst.instanceColor) bInst.instanceColor.needsUpdate = true;
+    trackGroup.add(bInst);
+  }
+
+  // --- 9. Iconic Giant Glowing Ferris Wheel (Singapore Flyer, Yas Marina, Bahrain!) ---
+  if (trackDef.hasFerrisWheel || trackDef.id === 'bahrain') {
+    const fwGroup = new THREE.Group();
+    const wheelCol = trackDef.id === 'singapore' ? 0xa855f7 : trackDef.id === 'bahrain' ? 0xef4444 : 0x38bdf8;
+    const rimMat = new THREE.MeshBasicMaterial({ color: wheelCol });
+    const rim = new THREE.Mesh(new THREE.TorusGeometry(46, 1.8, 8, 36), rimMat);
+    rim.position.y = 54;
+    const innerRim = new THREE.Mesh(new THREE.TorusGeometry(38, 0.7, 6, 32), new THREE.MeshBasicMaterial({ color: 0xe2e8f0 }));
+    innerRim.position.y = 54;
+    const leg1 = new THREE.Mesh(new THREE.BoxGeometry(2.6, 62, 2.6), trussMat);
+    leg1.position.set(-14, 28, 0); leg1.rotation.z = -0.22;
+    const leg2 = leg1.clone(); leg2.position.x = 14; leg2.rotation.z = 0.22;
+    fwGroup.add(rim, innerRim, leg1, leg2);
+    fwGroup.position.set(cx - 125, 0, cz + 185);
+    fwGroup.lookAt(0, 20, 0);
+    trackGroup.add(fwGroup);
+  }
+
+  // --- 10. Bahrain Red-Lit Sakhir Tower Landmark ---
+  if (trackDef.id === 'bahrain') {
+    const twGroup = new THREE.Group();
+    const core = new THREE.Mesh(new THREE.CylinderGeometry(7.5, 9.5, 44, 14), trussMat);
+    core.position.y = 22;
+    twGroup.add(core);
+    const bandMat = new THREE.MeshBasicMaterial({ color: 0xff2626 });
+    for (let y = 10; y <= 40; y += 6) {
+      const b = new THREE.Mesh(new THREE.TorusGeometry(8.2 + (44 - y) * 0.04, 0.65, 6, 20), bandMat);
+      b.rotation.x = Math.PI / 2; b.position.y = y;
+      twGroup.add(b);
+    }
+    twGroup.position.set(-88, 0, 22);
+    trackGroup.add(twGroup);
+  }
+
+  // --- 11. Monaco Harbour Sea, Luxury White Yachts & Iconic Tunnel! ---
+  if (isMonaco) {
+    const sea = new THREE.Mesh(
+      new THREE.PlaneGeometry(780, 520),
+      new THREE.MeshStandardMaterial({ color: 0x0b6fa4, roughness: 0.14, metalness: 0.35, envMapIntensity: 1.5 })
+    );
+    sea.rotation.x = -Math.PI / 2;
+    sea.position.set(cx - 260, -1.6, cz - 260);
+    trackGroup.add(sea);
+    // White moored yachts along harbourfront
+    const yachtHull = new THREE.InstancedMesh(new THREE.BoxGeometry(5.8, 2.8, 17), new THREE.MeshLambertMaterial({ color: 0xf8fafc }), 14);
+    const yachtDeck = new THREE.InstancedMesh(new THREE.BoxGeometry(4.0, 2.2, 8.5), new THREE.MeshLambertMaterial({ color: 0xe2e8f0 }), 14);
+    for (let i = 0; i < 14; i++) {
+      const yx = -65 - (i % 7) * 32;
+      const yz = -205 - Math.floor(i / 7) * 42;
+      dummy.position.set(yx, -0.3, yz); dummy.rotation.set(0, 0.28 + (i % 3) * 0.15, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix();
+      yachtHull.setMatrixAt(i, dummy.matrix);
+      dummy.position.y = 1.9; dummy.updateMatrix();
+      yachtDeck.setMatrixAt(i, dummy.matrix);
+    }
+    yachtHull.instanceMatrix.needsUpdate = true;
+    yachtDeck.instanceMatrix.needsUpdate = true;
+    trackGroup.add(yachtHull, yachtDeck);
+
+    // Iconic Monaco Lit Tunnel over back harbour section!
+    const tStart = Math.round(numSamples * 0.44);
+    const tLen = Math.round(numSamples * 0.10);
+    const archMat = new THREE.MeshLambertMaterial({ color: 0x334155, side: THREE.DoubleSide });
+    const ledMat = new THREE.MeshBasicMaterial({ color: 0xfff7dc });
+    for (let k = 0; k < tLen; k += 4) {
+      const s = samples[(tStart + k) % numSamples];
+      const segG = new THREE.Group();
+      const arch = new THREE.Mesh(new THREE.CylinderGeometry(10.2, 10.2, 10.5, 14, 1, true, 0, Math.PI), archMat);
+      arch.rotation.z = Math.PI / 2; arch.rotation.y = Math.PI / 2;
+      const led = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.16, 8.6), ledMat);
+      led.position.y = 9.4;
+      segG.add(arch, led);
+      segG.position.copy(s.pos);
+      segG.lookAt(s.pos.x + s.flatTan.x * 10, s.pos.y, s.pos.z + s.flatTan.z * 10);
+      trackGroup.add(segG);
+    }
+  }
+
+  // --- 12. Shimmering Infield Lake (Silverstone, Melbourne, Montreal!) ---
+  if (isParkLake || trackDef.hasLake) {
+    const lakeMat = new THREE.MeshStandardMaterial({
+      color: isNight ? 0x163858 : 0x2279a8, roughness: 0.12, metalness: 0.42, envMapIntensity: 1.45,
+    });
+    const lake = new THREE.Mesh(new THREE.CircleGeometry(isParkLake ? 92 : 48, 28), lakeMat);
+    lake.rotation.x = -Math.PI / 2;
+    lake.position.set(cx + (isParkLake ? 22 : 12), -0.32, cz);
+    trackGroup.add(lake);
+  }
+
+  // --- 13. Suzuka Figure-8 Overpass Bridge Deck Support Pillars ---
+  if (trackDef.hasBridge) {
+    const pMat = new THREE.MeshLambertMaterial({ color: 0x94a3b8 });
+    const bridgeIdx = [Math.round(numSamples * 0.56), Math.round(numSamples * 0.58), Math.round(numSamples * 0.60)];
+    for (const bi of bridgeIdx) {
+      const s = samples[bi % numSamples];
+      const pil = new THREE.Mesh(new THREE.BoxGeometry(14, Math.max(2, s.pos.y + 1), 1.8), pMat);
+      pil.position.set(s.pos.x, s.pos.y * 0.5 - 0.5, s.pos.z);
+      trackGroup.add(pil);
+    }
+  }
+}

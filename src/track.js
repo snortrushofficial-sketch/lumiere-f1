@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { TRACK_WIDTH, KERB_WIDTH, RUNOFF_WIDTH, CAR_SPEC, TRACKS, WEATHERS } from './config.js';
+import { buildBiomeAndProps } from './trackProps.js';
 
 const NUM_SAMPLES = 720;
 
@@ -238,7 +239,12 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
   const texLoader = new THREE.TextureLoader();
   const maxAniso = isLowGfx ? 1 : 4;
 
-  const isSoleil = trackDef.id === 'soleil';
+  const biome = trackDef.biome || 'modern';
+  const isDesert = biome === 'desert';
+  const isStreetNight = biome === 'street_night';
+  const isMonaco = biome === 'monaco';
+  const isForest = biome === 'forest' || biome === 'old_park';
+  const isSoleil = trackDef.id === 'spa' || trackDef.id === 'portimao';
   const asphaltDiff = getCachedTex(texLoader, '/textures/pbr/asphalt_rich.jpg', 1, 1, true, maxAniso);
   const asphaltNor = isLowGfx ? null : getCachedTex(texLoader, '/textures/pbr/asphalt_nor.jpg', 1, 1, false, maxAniso);
   const asphaltRough = isLowGfx ? null : getCachedTex(texLoader, '/textures/pbr/asphalt_rough.jpg', 1, 1, false, maxAniso);
@@ -247,15 +253,17 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
   const grassNor = isLowGfx ? null : getCachedTex(texLoader, '/textures/pbr/grass_nor.jpg', 1, 1, false, maxAniso);
   const grassRough = isLowGfx ? null : getCachedTex(texLoader, '/textures/pbr/grass_rough.jpg', 1, 1, false, maxAniso);
 
-  const hillDiff = getCachedTex(texLoader, isSoleil ? '/textures/pbr/hill_rock_diff.jpg' : '/textures/hill_diff.jpg', isSoleil ? 44 : 58, isSoleil ? 44 : 58, true, maxAniso);
-  const hillNor = isLowGfx ? null : getCachedTex(texLoader, isSoleil ? '/textures/pbr/hill_rock_nor.jpg' : '/textures/pbr/aerial_rock_nor.jpg', isSoleil ? 44 : 58, isSoleil ? 44 : 58, false, maxAniso);
-  const hillRough = isLowGfx ? null : getCachedTex(texLoader, isSoleil ? '/textures/pbr/hill_rock_rough.jpg' : '/textures/pbr/aerial_rock_rough.jpg', isSoleil ? 44 : 58, isSoleil ? 44 : 58, false, maxAniso);
+  const hillTexUrl = isDesert ? '/textures/sand_desert.jpg' : isForest ? '/textures/grass_rich.jpg' : '/textures/hill_diff.jpg';
+  const hillDiff = getCachedTex(texLoader, hillTexUrl, isDesert ? 52 : 44, isDesert ? 52 : 44, true, maxAniso);
+  const hillNor = isLowGfx ? null : getCachedTex(texLoader, isDesert ? '/textures/pbr/gravel_nor.jpg' : '/textures/pbr/aerial_rock_nor.jpg', isDesert ? 52 : 44, isDesert ? 52 : 44, false, maxAniso);
+  const hillRough = isLowGfx ? null : getCachedTex(texLoader, isDesert ? '/textures/pbr/gravel_rough.jpg' : '/textures/pbr/aerial_rock_rough.jpg', isDesert ? 52 : 44, isDesert ? 52 : 44, false, maxAniso);
 
-  const gravelDiff = getCachedTex(texLoader, '/textures/gravel_diff.jpg', 1, 1, true, maxAniso);
+  const gravelDiff = getCachedTex(texLoader, isDesert ? '/textures/sand_desert.jpg' : '/textures/gravel_diff.jpg', 1, 1, true, maxAniso);
   const gravelNor = isLowGfx ? null : getCachedTex(texLoader, '/textures/pbr/gravel_nor.jpg', 1, 1, false, maxAniso);
   const gravelRough = isLowGfx ? null : getCachedTex(texLoader, '/textures/pbr/gravel_rough.jpg', 1, 1, false, maxAniso);
 
-  const kerbTex = getCachedTex(texLoader, '/textures/kerb_worn.jpg', 1, 1, true, maxAniso);
+  const kerbUrl = trackDef.kerbStyle === 'red_yellow' ? '/textures/kerb_red_yellow.jpg' : '/textures/kerb_worn.jpg';
+  const kerbTex = getCachedTex(texLoader, kerbUrl, 1, 1, true, maxAniso);
   const kerbNor = isLowGfx ? null : getCachedTex(texLoader, '/textures/pbr/kerb_nor.jpg', 1, 1, false, maxAniso);
   const kerbRough = isLowGfx ? null : getCachedTex(texLoader, '/textures/pbr/kerb_rough.jpg', 1, 1, false, maxAniso);
 
@@ -337,7 +345,15 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
     return r * r;
   }
 
-  const elevAmp = trackDef.id === 'verde' ? 0.62 : trackDef.id === 'silvercrest' ? 0.96 : 1.32;
+  const elevAmp =
+    isStreetNight ? 0.04 :
+    isDesert ? 0.08 :
+    trackDef.id === 'silverstone' ? 0.22 :
+    (biome === 'park_lake' || biome === 'modern' || biome === 'old_park') ? 0.28 :
+    isMonaco ? 0.68 :
+    biome === 'hills_festival' ? 0.52 :
+    biome === 'rolling_hills' ? 0.92 :
+    0.72;
   function terrainHeight(wx, wz, trackY, dist) {
     if (dist < 32) return trackY - 0.55;
     const onPad =
@@ -376,10 +392,11 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
     if (hRel > 22 && cliffNoise > 0.55) {
       cTmp.lerp(colDarkCliff, (cliffNoise - 0.55) * 1.4);
     }
-    // Crisp natural snow dusting on highest peaks (alpine Soleil & distant Silvercrest!)
-    if (isSoleil || trackDef.id === 'silvercrest') {
-      const snowStart = isSoleil ? 102 : 118;
-      const snowMix = THREE.MathUtils.smoothstep(hRel, snowStart, snowStart + 44);
+    // Natural snow dusting only on high alpine Spielberg / Portimao peaks
+    const hasSnow = trackDef.id === 'spielberg' || trackDef.id === 'portimao';
+    if (hasSnow) {
+      const snowStart = trackDef.id === 'spielberg' ? 92 : 112;
+      const snowMix = THREE.MathUtils.smoothstep(hRel, snowStart, snowStart + 42);
       if (snowMix > 0) cTmp.lerp(colSnow, snowMix * (0.72 + 0.25 * patch));
     }
     tColors[i * 3] = cTmp.r;
@@ -405,13 +422,15 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
   terrain.name = 'terrain';
   trackGroup.add(terrain);
 
-  // Outer layered distant mountain silhouette range (1 draw call — atmospheric depth, zero pyramid spikes!)
+  // Outer layered distant mountain/horizon ring (1 draw call — biome-scaled so flat cities/deserts stay flat!)
   {
     const ringSegs = 160;
     const innerR = 820;
+    const hasAlpineRing = trackDef.id === 'spielberg' || trackDef.id === 'portimao';
+    const ringScale = isStreetNight ? 0.06 : isDesert ? 0.12 : trackDef.id === 'silverstone' ? 0.18 : Math.max(0.28, elevAmp * 0.95);
     const rPos = [], rNor = [], rCol = [], rIdx = [];
-    const hazeBase = new THREE.Color(weatherDef.fogHex).lerp(colDarkCliff, 0.24);
-    const hazePeak = new THREE.Color(weatherDef.fogHex).lerp(colRock, 0.28).lerp(colSnow, isSoleil ? 0.22 : 0.08);
+    const hazeBase = new THREE.Color(weatherDef.fogHex).lerp(colDarkCliff, isStreetNight ? 0.10 : 0.22);
+    const hazePeak = new THREE.Color(weatherDef.fogHex).lerp(colRock, isStreetNight ? 0.12 : 0.26).lerp(colSnow, hasAlpineRing ? 0.20 : 0.0);
     for (let i = 0; i <= ringSegs; i++) {
       const ang = (i / ringSegs) * Math.PI * 2;
       const rad = innerR + Math.sin(ang * 4.0) * 55;
@@ -420,8 +439,8 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
       const h1 = 0.5 + 0.5 * Math.sin(ang * 5.0 + 0.4);
       const h2 = 0.5 + 0.5 * Math.cos(ang * 11.0 + 1.9);
       const h3 = 0.5 + 0.5 * Math.sin(ang * 21.0 + 0.8);
-      const pk = (h1 * 68 + h2 * 38 + h3 * 16) * (trackDef.id === 'verde' ? 0.48 : 0.85);
-      const topH = 38 + pk;
+      const pk = (h1 * 68 + h2 * 38 + h3 * 16) * ringScale;
+      const topH = (isStreetNight ? 4 : isDesert ? 8 : 20) + pk;
       rPos.push(rx, -20, rz, rx, topH, rz);
       const nx = -Math.cos(ang), nz = -Math.sin(ang);
       rNor.push(nx, 0.2, nz, nx, 0.45, nz);
@@ -479,17 +498,18 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
   // --- 3. Full PBR Asphalt (rich high-contrast aggregate; wet sky-mirror sheen in Rain!) ---
   const halfW = TRACK_WIDTH * 0.5;
   const isWet = weatherDef.isWet;
+  const isNight = Boolean(weatherDef.isNight);
   const roadMat = isLowGfx
-    ? new THREE.MeshLambertMaterial({ map: asphaltDiff, color: isWet ? 0x7b8794 : 0xffffff })
+    ? new THREE.MeshLambertMaterial({ map: asphaltDiff, color: isWet ? 0x7b8794 : isNight ? 0x9aa4b2 : 0xffffff })
     : new THREE.MeshStandardMaterial({
         map: asphaltDiff,
         normalMap: asphaltNor,
         normalScale: new THREE.Vector2(isWet ? 0.25 : 1.05, isWet ? 0.25 : 1.05),
         roughnessMap: isWet ? null : asphaltRough,
-        roughness: isWet ? 0.09 : 0.86,
-        metalness: isWet ? 0.48 : 0.05,
-        envMapIntensity: isWet ? 2.35 : 0.72,
-        color: isWet ? 0x6f7c8a : 0xd0cec8,
+        roughness: isWet ? 0.12 : isNight ? 0.62 : 0.86,
+        metalness: isWet ? 0.42 : isNight ? 0.12 : 0.05,
+        envMapIntensity: isWet ? 1.85 : isNight ? 0.95 : 0.72,
+        color: isWet ? 0x6f7c8a : isNight ? 0xb4bcc8 : 0xd0cec8,
       });
   trackGroup.add(buildRibbon(halfW, -halfW, 0.0, 2.5, 5.4, roadMat, 'track_asphalt', true));
 
@@ -572,17 +592,22 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
     trackGroup.add(brd);
   }
 
-  // --- 4. Full PBR Grass Verges + Gravel Traps in Hairpins ---
+  // --- 4. Biome-Matched Verges (Lush Green / Desert Sand / Street Slate) + Gravel Traps ---
+  const isUrbanVerge = isStreetNight || isMonaco;
+  const vergeTint = isDesert ? 0xd8b882 : isUrbanVerge ? 0x56606e : isForest ? 0x6ea052 : 0x7aa85c;
+  const vergeMap = isUrbanVerge ? asphaltDiff : grassDiff;
+  const vergeNor = isUrbanVerge ? asphaltNor : grassNor;
+  const vergeRough = isUrbanVerge ? asphaltRough : grassRough;
   const grassVergeMat = isLowGfx
-    ? new THREE.MeshLambertMaterial({ map: grassDiff, color: 0xffffff })
+    ? new THREE.MeshLambertMaterial({ map: vergeMap, color: vergeTint })
     : new THREE.MeshStandardMaterial({
-        map: grassDiff,
-        normalMap: grassNor,
-        normalScale: new THREE.Vector2(0.85, 0.85),
-        roughnessMap: grassRough,
-        roughness: 0.94,
+        map: vergeMap,
+        normalMap: vergeNor,
+        normalScale: new THREE.Vector2(isUrbanVerge ? 0.55 : 0.85, isUrbanVerge ? 0.55 : 0.85),
+        roughnessMap: vergeRough,
+        roughness: isUrbanVerge ? 0.88 : 0.94,
         metalness: 0.02,
-        color: isSoleil ? 0xcab08a : 0xffffff,
+        color: vergeTint,
       });
   trackGroup.add(buildRibbon(halfW + KERB_WIDTH + RUNOFF_WIDTH + 4.5, halfW + 0.08, -0.025, 2.4, 6.0, grassVergeMat, 'verge_left', true));
   trackGroup.add(buildRibbon(-(halfW + 0.08), -(halfW + KERB_WIDTH + RUNOFF_WIDTH + 4.5), -0.025, 2.4, 6.0, grassVergeMat, 'verge_right', true));
@@ -1041,7 +1066,9 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
   }
 
   const treeCoords = [];
-  const maxTrees = isLowGfx ? 160 : 520;
+  const maxTrees = isLowGfx
+    ? (isDesert || isStreetNight ? 45 : 150)
+    : isDesert ? 95 : isStreetNight ? 115 : isMonaco ? 125 : isForest ? 580 : 380;
   // 70% inside organic forest groves, 30% scattered naturally along slopes!
   for (let attempt = 0; attempt < 9000 && treeCoords.length < maxTrees; attempt++) {
     let wx, wz;
@@ -1165,7 +1192,7 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
       dummy.updateMatrix();
       tufts.setMatrixAt(i, dummy.matrix);
       const v = 0.78 + rand() * 0.24;
-      tint.setRGB(v * (isSoleil ? 1.05 : 0.94), v, v * 0.84);
+      tint.setRGB(v * (isDesert ? 1.08 : 0.88), v * (isDesert ? 0.96 : 1.02), v * (isDesert ? 0.68 : 0.80));
       tufts.setColorAt(i, tint);
     });
     tufts.instanceMatrix.needsUpdate = true;
@@ -1173,6 +1200,12 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
     tufts.name = 'roadside_grass_tufts';
     trackGroup.add(tufts);
   }
+
+  // Biome-specific & universal motorsport props (big screens, marshal posts, tyre stacks, pit crew, behind-fence crowd + flags, boulders, floodlights, skyscrapers, Ferris wheels, Bahrain tower, Monaco harbour/yachts/tunnel, lakes, Suzuka bridge!)
+  buildBiomeAndProps({
+    trackGroup, samples, numSamples: NUM_SAMPLES, barrierOffset, trackDef, weatherDef, isLowGfx,
+    texLoader, getCachedTex, distanceToCenterline, sampleRenderedTerrainY, crowdTex,
+  });
 
   scene.add(trackGroup);
   return {

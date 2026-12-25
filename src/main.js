@@ -6,7 +6,7 @@ import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPa
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
 import { FXAAShader } from 'three/examples/jsm/shaders/FXAAShader.js';
-import { CAR_SPEC, DRIVERS, RACE_LAPS, TRACKS, WEATHERS, speedToGear } from './config.js';
+import { CAR_SPEC, DRIVERS, LAP_OPTIONS, RACE_LAPS, TRACKS, WEATHERS, speedToGear } from './config.js';
 import { buildTrack } from './track.js';
 import { createF1CarRig, createInstancedAIFleet } from './carModel.js';
 import { createCarState, resetCarToGrid, stepCarPhysics, resolveCarCollisions, updateGhostOpacity, tryActivateDrs, getCarVectors } from './physics.js';
@@ -80,7 +80,7 @@ let selectedTrackId = (() => {
     const sv = localStorage.getItem('lumiere_track');
     if (sv && TRACKS.some((t) => t.id === sv)) return sv;
   } catch {}
-  return 'soleil';
+  return 'spa';
 })();
 let selectedWeatherId = (() => {
   const qp = urlParams.get('weather');
@@ -89,7 +89,17 @@ let selectedWeatherId = (() => {
     const sv = localStorage.getItem('lumiere_weather');
     if (sv && WEATHERS.some((w) => w.id === sv)) return sv;
   } catch {}
-  return 'sunny';
+  const tInit = TRACKS.find((t) => t.id === selectedTrackId) || TRACKS[0];
+  return tInit?.defaultWeather || 'sunny';
+})();
+let raceLaps = (() => {
+  const qp = parseInt(urlParams.get('laps'), 10);
+  if (LAP_OPTIONS.includes(qp)) return qp;
+  try {
+    const sv = parseInt(localStorage.getItem('lumiere_laps'), 10);
+    if (LAP_OPTIONS.includes(sv)) return sv;
+  } catch {}
+  return RACE_LAPS;
 })();
 
 function getTrackDef() { return TRACKS.find((t) => t.id === selectedTrackId) || TRACKS[0]; }
@@ -272,10 +282,13 @@ let lastBeepLight = 0;
 function updateSetupLabels() {
   const tDef = getTrackDef();
   const wDef = getWeatherDef();
-  if (menuTrackLabel) menuTrackLabel.textContent = `${tDef.name} · ${wDef.label}`;
-  if (setupTrackName) setupTrackName.textContent = tDef.name;
+  if (menuTrackLabel) menuTrackLabel.textContent = `${tDef.shortName} · ${wDef.label} · ${raceLaps}L`;
+  if (setupTrackName) setupTrackName.textContent = `${tDef.shortName} — ${tDef.city}`;
   document.querySelectorAll('.weather-card').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.weather === selectedWeatherId);
+  });
+  document.querySelectorAll('.lap-chip').forEach((btn) => {
+    btn.classList.toggle('active', parseInt(btn.dataset.laps, 10) === raceLaps);
   });
 }
 
@@ -451,44 +464,84 @@ function updateWeatherParticles(dt) {
   sprayPoints.geometry.attributes.position.needsUpdate = true;
 }
 
-// --- Track Select Screen (separate screen with crisp exact SVG circuit outlines!) ---
+function buildFlagSVG(flag) {
+  const cols = flag?.colors || ['#e62b2d', '#ffffff', '#0f172a'];
+  if (flag?.type === 'v') {
+    const w = 24 / cols.length;
+    return `<svg class="flag-badge" viewBox="0 0 24 16">${cols.map((c, i) => `<rect x="${i * w}" y="0" width="${w + 0.5}" height="16" fill="${c}"/>`).join('')}</svg>`;
+  }
+  if (flag?.type === 'circle') {
+    return `<svg class="flag-badge" viewBox="0 0 24 16"><rect width="24" height="16" fill="${cols[0]}"/><circle cx="12" cy="8" r="4.2" fill="${cols[1]}"/></svg>`;
+  }
+  if (flag?.type === 'diamond') {
+    return `<svg class="flag-badge" viewBox="0 0 24 16"><rect width="24" height="16" fill="${cols[0]}"/><polygon points="12,2 22,8 12,14 2,8" fill="${cols[1]}"/><circle cx="12" cy="8" r="3.2" fill="${cols[2]}"/></svg>`;
+  }
+  if (flag?.type === 'uae') {
+    return `<svg class="flag-badge" viewBox="0 0 24 16"><rect width="24" height="5.4" y="0" fill="${cols[1]}"/><rect width="24" height="5.4" y="5.3" fill="${cols[2]}"/><rect width="24" height="5.4" y="10.6" fill="${cols[3]}"/><rect width="6.5" height="16" fill="${cols[0]}"/></svg>`;
+  }
+  if (flag?.type === 'union' || flag?.type === 'canton') {
+    return `<svg class="flag-badge" viewBox="0 0 24 16"><rect width="24" height="16" fill="${cols[0]}"/><path d="M0,0 L24,16 M24,0 L0,16" stroke="${cols[2]}" stroke-width="2.8"/><path d="M12,0 V16 M0,8 H24" stroke="${cols[2]}" stroke-width="4.5"/><path d="M12,0 V16 M0,8 H24" stroke="${cols[1]}" stroke-width="2.4"/></svg>`;
+  }
+  if (flag?.type === 'stripes') {
+    return `<svg class="flag-badge" viewBox="0 0 24 16">${[0,1,2,3,4,5,6].map((i) => `<rect y="${i * 2.3}" width="24" height="2.35" fill="${i % 2 === 0 ? cols[0] : cols[1]}"/>`).join('')}<rect width="10" height="9" fill="${cols[2]}"/></svg>`;
+  }
+  if (flag?.type === 'solid') {
+    return `<svg class="flag-badge" viewBox="0 0 24 16"><rect width="24" height="16" fill="${cols[0]}"/><rect x="6" y="6.5" width="12" height="3" rx="1" fill="${cols[1]}"/></svg>`;
+  }
+  const h = 16 / cols.length;
+  return `<svg class="flag-badge" viewBox="0 0 24 16">${cols.map((c, i) => `<rect x="0" y="${i * h}" width="24" height="${h + 0.5}" fill="${c}"/>`).join('')}</svg>`;
+}
+
+// --- Track Select Screen (All 24 poster-style circuit outline cards!) ---
 function buildTrackOutlineSVG(trackDef) {
   const pts = trackDef.controlPoints;
   const curve = new THREE.CatmullRomCurve3(pts.map(([x, y, z]) => new THREE.Vector3(x, y, z)), true, 'catmullrom', 0.45);
-  const sampled = curve.getPoints(120);
+  const sampled = curve.getPoints(100);
   let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
   for (const p of sampled) {
     if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x;
     if (p.z < minZ) minZ = p.z; if (p.z > maxZ) maxZ = p.z;
   }
-  const W = 220, H = 112, pad = 12;
+  const W = 200, H = 96, pad = 12;
   const scale = Math.min((W - pad * 2) / Math.max(1, maxX - minX), (H - pad * 2) / Math.max(1, maxZ - minZ));
   const offX = (W - (maxX - minX) * scale) * 0.5;
   const offY = (H - (maxZ - minZ) * scale) * 0.5;
   const d = sampled.map((p, i) => `${i === 0 ? 'M' : 'L'}${(offX + (maxX - p.x) * scale).toFixed(1)},${(offY + (maxZ - p.z) * scale).toFixed(1)}`).join(' ') + ' Z';
   const sx = (offX + (maxX - sampled[0].x) * scale).toFixed(1);
   const sy = (offY + (maxZ - sampled[0].z) * scale).toFixed(1);
-  return `<svg viewBox="0 0 ${W} ${H}"><path d="${d}" fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="8" stroke-linejoin="round"/><path d="${d}" fill="none" stroke="#f8fafc" stroke-width="3.2" stroke-linejoin="round"/><circle cx="${sx}" cy="${sy}" r="4.5" fill="#e62b2d" stroke="#ffffff" stroke-width="1.5"/></svg>`;
+  return `<svg class="track-outline-svg" viewBox="0 0 ${W} ${H}"><path d="${d}" fill="none" stroke="rgba(255,255,255,0.16)" stroke-width="7.5" stroke-linejoin="round"/><path d="${d}" fill="none" stroke="#f8fafc" stroke-width="3.0" stroke-linejoin="round"/><circle cx="${sx}" cy="${sy}" r="4.2" fill="#e62b2d" stroke="#ffffff" stroke-width="1.3"/></svg>`;
 }
 
 function renderTrackCards() {
   if (!trackCardsEl) return;
   trackCardsEl.innerHTML = TRACKS.map((t) => `
-    <button class="track-card ${t.id === selectedTrackId ? 'selected' : ''}" data-track="${t.id}" type="button">
+    <button class="track-card track-card-24 ${t.id === selectedTrackId ? 'selected' : ''}" data-track="${t.id}" type="button">
       ${buildTrackOutlineSVG(t)}
-      <div class="track-card-title">${t.name}</div>
-      <div class="track-card-sub">${t.subtitle}</div>
-      <div class="track-card-meta"><span>${t.lengthLabel}</span><span>${t.cornersLabel} Turns</span><span>${t.elevLabel} Elev</span></div>
+      <div class="track-card-head">
+        ${buildFlagSVG(t.flag)}
+        <div>
+          <div class="track-card-title">${t.shortName}</div>
+          <div class="track-card-sub">${t.city}</div>
+        </div>
+      </div>
+      <div class="track-card-meta"><span>${t.lengthLabel}</span><span>${t.cornersLabel}T</span><span>${t.elevLabel}</span></div>
     </button>
   `).join('');
   trackCardsEl.querySelectorAll('.track-card').forEach((card) => {
     card.addEventListener('click', async () => {
       selectedTrackId = card.dataset.track;
-      try { localStorage.setItem('lumiere_track', selectedTrackId); } catch {}
+      const tDef = getTrackDef();
+      selectedWeatherId = tDef.defaultWeather || 'sunny';
+      try {
+        localStorage.setItem('lumiere_track', selectedTrackId);
+        localStorage.setItem('lumiere_weather', selectedWeatherId);
+      } catch {}
       renderTrackCards();
       trackSelectOverlay.classList.add('hidden');
       loadingOverlay.classList.remove('hidden');
       await buildWorld();
+      updateSetupLabels();
+      if (mode === 'menu') setupOverlay.classList.remove('hidden');
     });
   });
 }
@@ -1041,6 +1094,15 @@ document.querySelectorAll('.weather-card').forEach((btn) => {
     if (mode === 'menu') setupOverlay.classList.remove('hidden');
   });
 });
+document.querySelectorAll('.lap-chip').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const val = parseInt(btn.dataset.laps, 10);
+    if (![1, 3, 5, 10].includes(val)) return;
+    raceLaps = val;
+    try { localStorage.setItem('lumiere_laps', String(raceLaps)); } catch {}
+    updateSetupLabels();
+  });
+});
 document.getElementById('btn-menu-settings').addEventListener('click', () => settingsOverlay.classList.remove('hidden'));
 document.getElementById('btn-settings-close').addEventListener('click', () => settingsOverlay.classList.add('hidden'));
 document.getElementById('btn-setting-gfx').addEventListener('click', toggleGraphics);
@@ -1227,7 +1289,7 @@ function updateHUD(now) {
     lastHudUpdate = now;
     const rank = getRaceStandings().findIndex((e) => e.cfg.isPlayer) + 1;
     hudPos.innerHTML = `P${rank}<span class="hud-dim">/${DRIVERS.length}</span>`;
-    hudLap.innerHTML = `${Math.min(RACE_LAPS, p.lap)}<span class="hud-dim">/${RACE_LAPS}</span>`;
+    hudLap.innerHTML = `${Math.min(raceLaps, p.lap)}<span class="hud-dim">/${raceLaps}</span>`;
     hudTime.textContent = formatTime(raceTime);
     hudFps.textContent = String(displayFps);
   }
@@ -1288,7 +1350,7 @@ function tick(now) {
               ? computeAIInput(c.state, autopilotCfg, allStates, track, FIXED_DT)
               : pInputNow)
           : computeAIInput(c.state, c.cfg.ai, allStates, track, FIXED_DT);
-        stepCarPhysics(c.state, input, FIXED_DT, track, raceTime, raceActive, c.cfg.isPlayer ? steerSensitivity : 1.0, wGrip);
+        stepCarPhysics(c.state, input, FIXED_DT, track, raceTime, raceActive, c.cfg.isPlayer ? steerSensitivity : 1.0, wGrip, raceLaps);
       }
       if (raceActive) {
         resolveCarCollisions(allStates);

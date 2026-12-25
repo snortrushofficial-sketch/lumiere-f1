@@ -1233,3 +1233,129 @@ html, body {
   z-index: 22;
 }
 
+/* Scrollable 24-Track Poster Calendar Grid */
+.track-select-24 {
+  width: min(940px, 95vw);
+  max-height: 92vh;
+  background: rgba(10, 15, 26, 0.96);
+  color: #f8fafc;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+.track-select-24 .track-select-header h2 {
+  color: #ffffff;
+}
+.track-select-24 .btn-glass {
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  border-color: rgba(255, 255, 255, 0.25);
+}
+.track-cards-24 {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+  max-height: calc(90vh - 68px);
+  overflow-y: auto;
+  padding-right: 4px;
+  -webkit-overflow-scrolling: touch;
+}
+@media (max-width: 720px) {
+  .track-cards-24 {
+    grid-template-columns: repeat(3, 1fr);
+  }
+}
+.track-card-24 {
+  background: linear-gradient(160deg, #141c2c 0%, #0d1320 100%);
+  border: 1.5px solid rgba(255, 255, 255, 0.14);
+  color: #f8fafc;
+  padding: 9px;
+  border-radius: 12px;
+  gap: 5px;
+}
+.track-card-24.selected {
+  background: linear-gradient(160deg, #2b141a 0%, #15101b 100%);
+  border-color: #e62b2d;
+  box-shadow: 0 0 0 2px rgba(230, 43, 45, 0.35);
+}
+.track-card-24 svg.track-outline-svg {
+  width: 100%;
+  height: 78px;
+  background: #070b14;
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
+}
+.track-card-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  width: 100%;
+}
+.track-card-head > div {
+  min-width: 0;
+  flex: 1;
+}
+.track-card-24 svg.flag-badge {
+  width: 28px;
+  min-width: 28px;
+  height: 18px;
+  flex: 0 0 28px;
+  background: transparent;
+  border-radius: 3px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  display: block;
+}
+.track-card-24 .track-card-title {
+  font-size: 0.92rem;
+  line-height: 1.08;
+  color: #ffffff;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.track-card-24 .track-card-sub {
+  font-size: 0.65rem;
+  color: #94a3b8;
+  line-height: 1.15;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.track-card-24 .track-card-meta {
+  border-top: 1px solid rgba(255, 255, 255, 0.10);
+  color: #cbd5e1;
+  font-size: 0.62rem;
+  padding-top: 4px;
+}
+
+/* 5-Weather Grid + Night Swatch + Laps Chips */
+.weather-grid-5 {
+  grid-template-columns: repeat(5, 1fr);
+}
+.sw-night {
+  background: linear-gradient(180deg, #090e1c 0%, #1c2c4a 62%, #5c3a8a 100%);
+}
+.laps-row {
+  display: flex;
+  gap: 5px;
+  margin-top: 2px;
+}
+.lap-chip {
+  appearance: none;
+  border: 1px solid rgba(15, 23, 42, 0.18);
+  background: #ffffff;
+  color: var(--ink);
+  border-radius: 7px;
+  padding: 3px 9px;
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 0.85rem;
+  cursor: pointer;
+}
+.lap-chip.active {
+  background: #e62b2d;
+  color: #ffffff;
+  border-color: #e62b2d;
+}
+
+

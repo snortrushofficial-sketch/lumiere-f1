@@ -3,9 +3,9 @@
 A mobile F1 racing game built with **Vite**, **Three.js**, **24 Formula 1 Grand Prix circuits**, **5 weather conditions (including Night)**, **Poly Haven CC0 HDRIs + PBR maps**, **custom panoramic skies**, **ghost AI overtaking**, **fair DRS zones**, and an offline **Android WebView APK**.
 
 > **Direct APK Download (`lumiere-fix-debug.apk`, 13 MB):**
-> https://github.com/snortrushofficial-sketch/lumiere-f1/releases/download/v0.2.0-fix/lumiere-fix-debug.apk
+> https://github.com/snortrushofficial-sketch/lumiere-f1/raw/main/releases/lumiere-fix-debug.apk
 >
-> *(Builds from this release onward are hosted via GitHub Releases; `dist/` and `releases/*.apk` are now gitignored to keep the repository fast and lightweight.)*
+> *(Only the latest two APKs are kept in `releases/`; `dist/` and future `releases/*.apk` are gitignored to keep the repository lightweight.)*
 
 ---
 

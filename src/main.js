@@ -1,8 +1,7 @@
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { CAR_SPEC, DRIVERS, RACE_LAPS, TRACKS, WEATHERS, speedToGear } from './config.js';
 import { buildTrack } from './track.js';
-import { createF1CarRig, createAICarRig } from './carModel.js';
+import { createF1CarRig, createInstancedAIFleet } from './carModel.js';
 import { createCarState, resetCarToGrid, stepCarPhysics, resolveCarCollisions, getCarVectors } from './physics.js';
 import { computeAIInput } from './ai.js';
 import { EngineAudio } from './audio.js';
@@ -115,19 +114,17 @@ let displayFps = 60;
 let audio = new EngineAudio();
 let lastCameraFov = -1;
 
-// Renderer / Scene / Camera (pixel ratio capped at 1.5 for smooth Moto G45 FPS!)
+// Renderer / Scene / Camera (pixel ratio capped at 1.25, no MSAA, no shadow pass -> huge Adreno 619 win!)
 const renderer = new THREE.WebGLRenderer({
   canvas,
-  antialias: !isLowGfx,
+  antialias: false,
   powerPreference: 'high-performance',
 });
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
-renderer.shadowMap.type = THREE.PCFShadowMap;
+renderer.shadowMap.enabled = false;
 
 const scene = new THREE.Scene();
-const pmrem = new THREE.PMREMGenerator(renderer);
-const envRT = pmrem.fromScene(new RoomEnvironment(), 0.04);
 
 const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.08, 1150);
 
@@ -135,15 +132,7 @@ const hemiLight = new THREE.HemisphereLight(0xcbe6ff, 0x76925c, 1.15);
 scene.add(hemiLight);
 
 const sunLight = new THREE.DirectionalLight(0xfff6e0, 2.35);
-sunLight.shadow.mapSize.set(512, 512);
-sunLight.shadow.camera.near = 25;
-sunLight.shadow.camera.far = 340;
-const sBound = 48;
-sunLight.shadow.camera.left = -sBound;
-sunLight.shadow.camera.right = sBound;
-sunLight.shadow.camera.top = sBound;
-sunLight.shadow.camera.bottom = -sBound;
-sunLight.shadow.bias = -0.0007;
+sunLight.castShadow = false;
 scene.add(sunLight);
 scene.add(sunLight.target);
 
@@ -158,21 +147,20 @@ function updateSetupLabels() {
 
 function applyGraphicsAndWeather() {
   const w = getWeatherDef();
-  const dpr = isLowGfx ? 1.0 : Math.min(window.devicePixelRatio || 1, 1.5);
+  const dpr = isLowGfx ? 1.0 : Math.min(window.devicePixelRatio || 1, 1.25);
   renderer.setPixelRatio(dpr);
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.toneMappingExposure = w.exposure;
-  renderer.shadowMap.enabled = !isLowGfx;
-  sunLight.castShadow = !isLowGfx;
+  renderer.shadowMap.enabled = false;
+  sunLight.castShadow = false;
 
   scene.background = new THREE.Color(w.bgHex);
   scene.fog = new THREE.FogExp2(w.fogHex, isLowGfx ? w.fogDensity * 0.85 : w.fogDensity);
-  scene.environment = isLowGfx && !w.isWet ? null : envRT.texture;
-  scene.environmentIntensity = isLowGfx ? (w.isWet ? 0.45 : 0.0) : w.envInt;
+  scene.environment = null;
 
   hemiLight.color.setHex(w.hemiSky);
   hemiLight.groundColor.setHex(w.hemiGround);
-  hemiLight.intensity = isLowGfx ? w.hemiInt * 1.2 : w.hemiInt;
+  hemiLight.intensity = w.hemiInt * 1.12;
   sunLight.color.setHex(w.sunColor);
   sunLight.intensity = w.sunInt;
 
@@ -291,10 +279,11 @@ function updateWeatherParticles(dt) {
 
   // Spray plumes trailing behind ALL moving cars!
   let idx = 0;
-  for (const c of cars) {
-    const s = c.state;
-    const spd = Math.max(0, s.speed);
-    const { fx, fz, lx, lz } = getCarVectors(s.yaw);
+  for (let ci = 0; ci < cars.length; ci++) {
+    const s = cars[ci].state;
+    const spd = s.speed > 0 ? s.speed : 0;
+    const fx = Math.sin(s.yaw), fz = Math.cos(s.yaw);
+    const lx = fz, lz = -fx;
     for (let k = 0; k < SPRAY_PER_CAR; k++) {
       if (spd < 5) {
         sprayPosArr[idx * 3 + 1] = -999;
@@ -444,6 +433,23 @@ function drawMinimap() {
   }
 }
 
+let aiFleet = null;
+let allStates = [];
+let aiStates = [];
+
+function disposeGroup(obj) {
+  if (!obj) return;
+  obj.traverse((ch) => {
+    if (ch.geometry && !ch.userData?.keepGeom) ch.geometry.dispose();
+    if (ch.material) {
+      const mats = Array.isArray(ch.material) ? ch.material : [ch.material];
+      for (const m of mats) {
+        if (m.map && m.map.isCanvasTexture) m.map.dispose();
+      }
+    }
+  });
+}
+
 async function buildWorld() {
   const tDef = getTrackDef();
   const wDef = getWeatherDef();
@@ -454,11 +460,17 @@ async function buildWorld() {
 
   const oldTrack = scene.getObjectByName('track_world');
   if (oldTrack) {
-    oldTrack.traverse((ch) => { if (ch.geometry) ch.geometry.dispose(); });
+    disposeGroup(oldTrack);
     scene.remove(oldTrack);
   }
-  for (const c of cars) scene.remove(c.rig.root);
+  if (playerEntry) {
+    // Player car geometry comes from cached GLB template; remove old group cleanly
+    scene.remove(playerEntry.rig.root);
+  }
+  if (aiFleet) { scene.remove(aiFleet.group); aiFleet = null; }
   cars.length = 0;
+  allStates = [];
+  aiStates = [];
 
   track = buildTrack(scene, isLowGfx, tDef, wDef);
   initMinimap(track);
@@ -466,29 +478,43 @@ async function buildWorld() {
   loadingFill.style.width = '45%';
   loadingStatus.textContent = 'Loading F1 grid (12 cars)…';
 
+  const sp = wDef.sunPos;
+  sunLight.position.set(sp[0], sp[1], sp[2]);
+
+  const playerCfg = DRIVERS.find((d) => d.isPlayer);
+  const aiConfigs = DRIVERS.filter((d) => !d.isPlayer);
   const playerUrl = isLowGfx ? '/models/rb22_low.glb' : '/models/rb22.glb';
-  for (let i = 0; i < DRIVERS.length; i++) {
-    const cfg = DRIVERS[i];
-    const rig = cfg.isPlayer
-      ? await createF1CarRig(cfg, playerUrl, isLowGfx)
-      : await createAICarRig(cfg);
+
+  const playerRig = await createF1CarRig(playerCfg, playerUrl, isLowGfx);
+  const pSlot = track.gridSlots[playerCfg.gridSlot];
+  const pState = createCarState(playerCfg, pSlot);
+  resetCarToGrid(pState, pSlot, track);
+  playerRig.syncVisuals(pState, cameraMode, true);
+  scene.add(playerRig.root);
+  playerEntry = { cfg: playerCfg, state: pState, rig: playerRig };
+  cars.push(playerEntry);
+  allStates.push(pState);
+  loadingFill.style.width = '75%';
+
+  aiFleet = await createInstancedAIFleet(aiConfigs);
+  for (let i = 0; i < aiConfigs.length; i++) {
+    const cfg = aiConfigs[i];
     const slot = track.gridSlots[cfg.gridSlot];
-    const state = createCarState(cfg, slot);
-    resetCarToGrid(state, slot, track);
-    rig.syncVisuals(state, cameraMode, cfg.isPlayer);
-    scene.add(rig.root);
-    const entry = { cfg, state, rig };
-    cars.push(entry);
-    if (cfg.isPlayer) playerEntry = entry;
-    loadingFill.style.width = `${45 + ((i + 1) / DRIVERS.length) * 50}%`;
+    const st = createCarState(cfg, slot);
+    resetCarToGrid(st, slot, track);
+    cars.push({ cfg, state: st, rig: null });
+    allStates.push(st);
+    aiStates.push(st);
   }
+  aiFleet.syncFleet(aiStates);
+  scene.add(aiFleet.group);
 
   loadingFill.style.width = '100%';
   loadingStatus.textContent = 'Ready!';
   setTimeout(() => {
     loadingOverlay.classList.add('hidden');
     if (mode === 'menu') menuOverlay.classList.remove('hidden');
-  }, 150);
+  }, 120);
 }
 
 // --- Authoritative e.touches Multi-Touch Engine (cached zero-gap zones, zero blur lag!) ---
@@ -664,11 +690,13 @@ function resetPlayerToTrack() {
 function startRace() {
   audio.unlock();
   raceTime = 0; countdownTimer = 0; autoPilotTest = false;
-  for (const c of cars) {
+  for (let i = 0; i < cars.length; i++) {
+    const c = cars[i];
     resetCarToGrid(c.state, track.gridSlots[c.cfg.gridSlot], track);
     c.state.aiState = null;
-    c.rig.syncVisuals(c.state, cameraMode, c.cfg.isPlayer);
   }
+  if (playerEntry) playerEntry.rig.syncVisuals(playerEntry.state, cameraMode, true);
+  if (aiFleet) aiFleet.syncFleet(aiStates);
   menuOverlay.classList.add('hidden');
   trackSelectOverlay.classList.add('hidden');
   pauseOverlay.classList.add('hidden');
@@ -804,11 +832,6 @@ function setCamFov(targetFov) {
 function updateCamera(dt) {
   if (!playerEntry) return;
   const p = playerEntry.state;
-  if (!isLowGfx) {
-    const sp = getWeatherDef().sunPos;
-    sunLight.position.set(p.x + sp[0] * 0.65, p.y + sp[1] * 0.65, p.z + sp[2] * 0.65);
-    sunLight.target.position.set(p.x, p.y, p.z);
-  }
   if (mode === 'menu') {
     menuOrbitAngle += dt * 0.24;
     setCamFov(44);
@@ -817,42 +840,45 @@ function updateCamera(dt) {
     camInit = false;
     return;
   }
-  const { fx, fz } = getCarVectors(p.yaw);
+  const sinY = Math.sin(p.yaw), cosY = Math.cos(p.yaw);
+  const lx = cosY, lz = -sinY;
   const speedRatio = Math.min(1, Math.max(0, (Math.abs(p.speed) * 3.6 - 140) / 175));
   const vibAmp = speedRatio * speedRatio * 0.0045;
   const kerbAmp = p.surface === 'kerb' ? 0.011 : p.surface === 'gravel' || p.surface === 'grass' ? 0.015 : 0;
   const tSec = performance.now() * 0.001;
   const shakeX = Math.sin(tSec * 58) * vibAmp + (kerbAmp > 0 ? Math.sin(tSec * 39) * kerbAmp * 0.45 : 0);
   const shakeY = (p.suspBounce || 0) * 0.52 + Math.cos(tSec * 71) * vibAmp + (kerbAmp > 0 ? Math.cos(tSec * 46) * kerbAmp : 0);
+  const rPitch = p.roadPitch || 0;
+  const sinP = Math.sin(rPitch);
 
   if (cameraMode === 'cockpit') {
     setCamFov(76 + Math.min(9, Math.max(0, p.speed * 0.095)));
-    tmpEye.set(shakeX, 1.12 + shakeY, 0.01);
-    tmpLook.set(shakeX * 0.5 - p.steer * 0.65, 0.66 + shakeY * 0.35, 14.0);
-    playerEntry.rig.root.updateMatrixWorld(true);
-    tmpEye.applyMatrix4(playerEntry.rig.root.matrixWorld);
-    tmpLook.applyMatrix4(playerEntry.rig.root.matrixWorld);
-    camera.position.copy(tmpEye);
-    camera.lookAt(tmpLook);
+    const eyeY = p.y + 1.12 + shakeY;
+    camera.position.set(p.x + lx * shakeX, eyeY, p.z + lz * shakeX);
+    const lookX = shakeX * 0.5 - p.steer * 0.65;
+    camera.lookAt(
+      p.x + sinY * 14.0 + lx * lookX,
+      p.y + 0.66 + shakeY * 0.35 - sinP * 14.0,
+      p.z + cosY * 14.0 + lz * lookX
+    );
     camera.rotateZ((p.visualRoll + (p.suspRoll || 0)) * 0.30);
     camInit = false;
     return;
   }
   if (cameraMode === 'tcam') {
     setCamFov(68 + Math.min(9, Math.max(0, p.speed * 0.09)));
-    tmpEye.set(shakeX * 0.6, 1.32 + shakeY * 0.5, -0.35);
-    tmpLook.set(-p.steer * 0.4, 0.70, 16.0);
-    playerEntry.rig.root.updateMatrixWorld(true);
-    tmpEye.applyMatrix4(playerEntry.rig.root.matrixWorld);
-    tmpLook.applyMatrix4(playerEntry.rig.root.matrixWorld);
-    camera.position.copy(tmpEye);
-    camera.lookAt(tmpLook);
+    camera.position.set(p.x - sinY * 0.35 + lx * shakeX * 0.6, p.y + 1.32 + shakeY * 0.5, p.z - cosY * 0.35 + lz * shakeX * 0.6);
+    camera.lookAt(
+      p.x + sinY * 16.0 - lx * p.steer * 0.4,
+      p.y + 0.70 - sinP * 16.0,
+      p.z + cosY * 16.0 - lz * p.steer * 0.4
+    );
     camInit = false;
     return;
   }
   setCamFov(60 + Math.min(11, Math.max(0, p.speed * 0.11)));
-  desiredCamPos.set(p.x - fx * 6.9 + shakeX * 2, p.y + 2.45 + shakeY * 1.4, p.z - fz * 6.9);
-  desiredLookAt.set(p.x + fx * 10.5, p.y + 0.85, p.z + fz * 10.5);
+  desiredCamPos.set(p.x - sinY * 6.9 + shakeX * 2, p.y + 2.45 + shakeY * 1.4, p.z - cosY * 6.9);
+  desiredLookAt.set(p.x + sinY * 10.5, p.y + 0.85, p.z + cosY * 10.5);
   if (!camInit) { chaseCamPos.copy(desiredCamPos); chaseLookAt.copy(desiredLookAt); camInit = true; }
   else {
     const sm = 1 - Math.exp(-10.5 * dt);
@@ -862,22 +888,31 @@ function updateCamera(dt) {
   camera.lookAt(chaseLookAt);
 }
 
-// --- HUD Update ---
+// --- HUD Update (dirty-checked strings -> zero unnecessary layout thrash!) ---
 let lastHudUpdate = 0;
+let lastSpeedStr = '', lastGearStr = '', lastGasPct = -1, lastBrakePct = -1, lastWrongWay = false;
+let fpsSum = 0, fpsSamples = 0;
 function updateHUD(now) {
   if (!playerEntry || mode === 'menu') return;
   const p = playerEntry.state;
-  hudSpeed.textContent = String(Math.round(Math.max(0, Math.abs(p.speed) * 3.6)));
-  hudGear.textContent = speedToGear(p.speed);
-  barGas.style.height = `${Math.round(p.throttle * 100)}%`;
-  barBrake.style.height = `${Math.round(p.brake * 100)}%`;
+  const spStr = String(Math.round(Math.max(0, Math.abs(p.speed) * 3.6)));
+  if (spStr !== lastSpeedStr) { hudSpeed.textContent = spStr; lastSpeedStr = spStr; }
+  const gStr = speedToGear(p.speed);
+  if (gStr !== lastGearStr) { hudGear.textContent = gStr; lastGearStr = gStr; }
+  const gp = Math.round(p.throttle * 100);
+  if (gp !== lastGasPct) { barGas.style.height = `${gp}%`; lastGasPct = gp; }
+  const bp = Math.round(p.brake * 100);
+  if (bp !== lastBrakePct) { barBrake.style.height = `${bp}%`; lastBrakePct = bp; }
   if (barSteer) {
     const pct = Math.min(50, Math.abs(p.steer) * 50);
     barSteer.style.width = `${pct.toFixed(1)}%`;
     barSteer.style.left = p.steer < 0 ? `${(50 - pct).toFixed(1)}%` : '50%';
   }
-  hudWrongWay.classList.toggle('hidden', !p.wrongWay);
-  if (now - lastHudUpdate > 95) {
+  if (p.wrongWay !== lastWrongWay) {
+    hudWrongWay.classList.toggle('hidden', !p.wrongWay);
+    lastWrongWay = p.wrongWay;
+  }
+  if (now - lastHudUpdate > 110) {
     lastHudUpdate = now;
     const rank = getRaceStandings().findIndex((e) => e.cfg.isPlayer) + 1;
     hudPos.innerHTML = `P${rank}<span class="hud-dim">/${DRIVERS.length}</span>`;
@@ -887,15 +922,24 @@ function updateHUD(now) {
   }
 }
 
-// --- Main Loop (fixed 60 Hz physics) ---
+// --- Main Loop (fixed 60 Hz physics, input read every frame with zero delay!) ---
 const FIXED_DT = 1 / 60;
+const autopilotCfg = {
+  lineOffset: 0, cornerConfidence: 0.94, brakeEarlyFactor: 0.92,
+  throttleRate: 1.0, lookaheadBase: 14, lookaheadGain: 0.34,
+  mistakeChance: 0, mistakeStrength: 0, maxSpeedCap: CAR_SPEC.maxSpeed,
+};
 function tick(now) {
   requestAnimationFrame(tick);
   const rawDt = Math.min(0.05, Math.max(0.001, (now - lastFrameTime) / 1000));
   lastFrameTime = now;
 
   fpsAccum += rawDt; fpsFrames++;
-  if (fpsAccum >= 0.4) { displayFps = Math.round(fpsFrames / fpsAccum); fpsAccum = 0; fpsFrames = 0; }
+  if (fpsAccum >= 0.4) {
+    displayFps = Math.round(fpsFrames / fpsAccum);
+    if (mode === 'racing') { fpsSum += displayFps; fpsSamples++; }
+    fpsAccum = 0; fpsFrames = 0;
+  }
 
   if (mode === 'countdown') {
     countdownTimer += rawDt;
@@ -914,26 +958,24 @@ function tick(now) {
   if (mode === 'racing' || mode === 'countdown') {
     const raceActive = mode === 'racing';
     const wGrip = getWeatherDef().gripMult;
+    const pInputNow = autoPilotTest ? null : readPlayerInput();
     physicsAccum += rawDt;
     while (physicsAccum >= FIXED_DT) {
       physicsAccum -= FIXED_DT;
       if (raceActive) raceTime += FIXED_DT;
-      const allStates = cars.map((c) => c.state);
-      for (const c of cars) {
+      for (let i = 0; i < cars.length; i++) {
+        const c = cars[i];
         const input = c.cfg.isPlayer
           ? (autoPilotTest
-              ? computeAIInput(c.state, {
-                  lineOffset: 0, cornerConfidence: 0.94, brakeEarlyFactor: 0.92,
-                  throttleRate: 1.0, lookaheadBase: 14, lookaheadGain: 0.34,
-                  mistakeChance: 0, mistakeStrength: 0, maxSpeedCap: CAR_SPEC.maxSpeed,
-                }, allStates, track, FIXED_DT)
-              : readPlayerInput())
+              ? computeAIInput(c.state, autopilotCfg, allStates, track, FIXED_DT)
+              : pInputNow)
           : computeAIInput(c.state, c.cfg.ai, allStates, track, FIXED_DT);
         stepCarPhysics(c.state, input, FIXED_DT, track, raceTime, raceActive, c.cfg.isPlayer ? steerSensitivity : 1.0, wGrip);
       }
       if (raceActive) resolveCarCollisions(allStates);
     }
-    for (const c of cars) c.rig.syncVisuals(c.state, cameraMode, c.cfg.isPlayer);
+    if (playerEntry) playerEntry.rig.syncVisuals(playerEntry.state, cameraMode, true);
+    if (aiFleet) aiFleet.syncFleet(aiStates);
     if (playerEntry) {
       audio.update(playerEntry.state.speed, playerEntry.state.throttle, raceActive);
       if (playerEntry.state.finished && mode === 'racing') showFinish();
@@ -953,6 +995,28 @@ window.__LUMIERE__ = {
   getTouchState: () => ({ ...touch }),
   getTouchStats: () => ({ ...touchStats }),
   getFps: () => displayFps,
+  getAvgFps: () => (fpsSamples > 0 ? +(fpsSum / fpsSamples).toFixed(1) : displayFps),
+  testLaneChange100: () => {
+    if (!track || !playerEntry) return null;
+    const cfg = DRIVERS.find((d) => d.isPlayer);
+    const s = createCarState(cfg, { x: 0, z: 0, yaw: 0 });
+    resetCarToGrid(s, { x: 0, z: 0, yaw: 0 }, track);
+    s.speed = 100 / 3.6; s.vx = 0; s.vz = 100 / 3.6;
+    const snaps = {};
+    for (let f = 1; f <= 60; f++) {
+      stepCarPhysics(s, { steer: -1, throttle: 0.4, brake: 0 }, FIXED_DT, track, f * FIXED_DT, true, steerSensitivity, 1.0);
+      if (f === 4 || f === 15 || f === 30 || f === 60) {
+        snaps[`f${f}_${(f * FIXED_DT * 1000).toFixed(0)}ms`] = {
+          steer: +s.steer.toFixed(3),
+          wheelDeg: +((s.frontWheelAngle * 180) / Math.PI).toFixed(1),
+          headingDeg: +((s.yaw * 180) / Math.PI).toFixed(1),
+          lateralM: +s.x.toFixed(2),
+          yawRateDegS: +((s.yawRate * 180) / Math.PI).toFixed(1),
+        };
+      }
+    }
+    return snaps;
+  },
   getTrackId: () => selectedTrackId,
   getWeatherId: () => selectedWeatherId,
   setTrack: async (id) => {

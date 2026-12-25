@@ -331,29 +331,92 @@ function buildDriverHands(driverCfg, steeringWheelPivot) {
   const tmpTarget = new THREE.Vector3();
 
   function updateArms(bodyGroup) {
-    steeringWheelPivot.updateMatrixWorld(true);
-    bodyGroup.updateMatrixWorld(true);
-    for (const [grip, arm, shoulder] of [
-      [leftGrip, leftArm, leftShoulder],
-      [rightGrip, rightArm, rightShoulder],
-    ]) {
-      tmpWrist.set(0, -0.008, -0.056);
-      grip.children[0].localToWorld(tmpWrist);
-      bodyGroup.worldToLocal(tmpWrist);
+    // Direct local-space update avoids full matrix-world traversal every frame on mobile CPUs
+    const sz = steeringWheelPivot.rotation.z;
+    const cz = Math.cos(sz);
+    const sn = Math.sin(sz);
+    for (let i = 0; i < 2; i++) {
+      const sideSign = i === 0 ? 1 : -1;
+      const arm = i === 0 ? leftArm : rightArm;
+      const shoulder = i === 0 ? leftShoulder : rightShoulder;
+      const gx = sideSign * 0.116;
+      const gy = -0.013;
+      const gz = -0.064;
+      tmpWrist.set(
+        STEER_WHEEL_PIVOT_MODEL.x + gx * cz - gy * sn,
+        STEER_WHEEL_PIVOT_MODEL.y + gx * sn + gy * cz,
+        STEER_WHEEL_PIVOT_MODEL.z + gz
+      );
       const dist = shoulder.distanceTo(tmpWrist);
       tmpMid.addVectors(shoulder, tmpWrist).multiplyScalar(0.5);
       arm.position.copy(tmpMid);
       arm.scale.set(1, 1, Math.max(0.05, dist));
-      tmpTarget.copy(tmpWrist);
-      bodyGroup.localToWorld(tmpTarget);
-      arm.lookAt(tmpTarget);
+      arm.quaternion.setFromUnitVectors(tmpFwdAxis, tmpDir.subVectors(tmpWrist, shoulder).normalize());
     }
   }
+  const tmpFwdAxis = new THREE.Vector3(0, 0, 1);
+  const tmpDir = new THREE.Vector3();
 
   return { armsGroup, updateArms };
 }
 
-// High-detail Player F1 Car Rig (with separated pure MATTE BLACK Halo, thin pillar, red stripe, hands!)
+function getSharedShadowBlobMat() {
+  if (!sharedShadowBlobMat) {
+    sharedShadowBlobMat = new THREE.MeshBasicMaterial({
+      map: getSharedShadowBlob().tex,
+      transparent: true,
+      depthWrite: false,
+      opacity: 0.72,
+    });
+  }
+  return sharedShadowBlobMat;
+}
+let sharedShadowBlobMat = null;
+
+function mergeSameMatMeshes(parts, matResolver) {
+  const buckets = new Map();
+  for (const part of parts) {
+    const mat = matResolver(part.mat);
+    let bucket = buckets.get(mat);
+    if (!bucket) { bucket = { mat, geoms: [] }; buckets.set(mat, bucket); }
+    bucket.geoms.push(part.geom);
+  }
+  const merged = [];
+  for (const { mat, geoms } of buckets.values()) {
+    if (geoms.length === 1) {
+      merged.push({ geom: geoms[0], mat });
+      continue;
+    }
+    let totalVerts = 0;
+    let hasNor = true;
+    let hasUv = true;
+    for (const g of geoms) {
+      totalVerts += g.attributes.position.count;
+      if (!g.attributes.normal) hasNor = false;
+      if (!g.attributes.uv) hasUv = false;
+    }
+    const posArr = new Float32Array(totalVerts * 3);
+    const norArr = hasNor ? new Float32Array(totalVerts * 3) : null;
+    const uvArr = hasUv ? new Float32Array(totalVerts * 2) : null;
+    let offset = 0;
+    for (const g of geoms) {
+      const p = g.attributes.position;
+      posArr.set(p.array, offset * 3);
+      if (norArr) norArr.set(g.attributes.normal.array, offset * 3);
+      if (uvArr) uvArr.set(g.attributes.uv.array, offset * 2);
+      offset += p.count;
+    }
+    const out = new THREE.BufferGeometry();
+    out.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
+    if (norArr) out.setAttribute('normal', new THREE.BufferAttribute(norArr, 3));
+    if (uvArr) out.setAttribute('uv', new THREE.BufferAttribute(uvArr, 2));
+    out.computeBoundingSphere();
+    merged.push({ geom: out, mat });
+  }
+  return merged;
+}
+
+// High-detail Player F1 Car Rig (merged materials, fast MeshPhongMaterial obsidian black, zero PMREM!)
 export async function createF1CarRig(driverCfg, url, isLowGfx = false) {
   const template = await loadCarTemplate(url);
 
@@ -365,70 +428,67 @@ export async function createF1CarRig(driverCfg, url, isLowGfx = false) {
   root.add(bodyTilt);
 
   const matCache = new Map();
+  const sharedLambert = {
+    accent: new THREE.MeshLambertMaterial({ color: driverCfg.accent }),
+    carbon: new THREE.MeshLambertMaterial({ color: 0x1a1f27 }),
+    detail: new THREE.MeshLambertMaterial({ color: 0x353d49 }),
+    mirror: new THREE.MeshLambertMaterial({ color: 0x486078 }),
+    hub: isLowGfx
+      ? new THREE.MeshLambertMaterial({ color: 0x3a4352 })
+      : new THREE.MeshPhongMaterial({ color: 0x3d4756, specular: 0x90a0b5, shininess: 55 }),
+    paint: isLowGfx
+      ? new THREE.MeshPhongMaterial({ color: 0x1a1f28, specular: 0x5c6b7e, shininess: 65 })
+      : new THREE.MeshPhongMaterial({ color: 0x181d26, emissive: 0x090b10, specular: 0x8294ac, shininess: 92 }),
+  };
+
   function customizeMaterial(orig) {
     if (matCache.has(orig.uuid)) return matCache.get(orig.uuid);
     const name = orig.name || '';
     let m;
-    if (/^redbull_paint/.test(name)) {
-      if (isLowGfx) {
-        m = new THREE.MeshPhongMaterial({ color: 0x161b22, specular: 0x4b5868, shininess: 65 });
-      } else {
-        // Fast MeshStandardMaterial obsidian black (zero heavy clearcoat pass on Moto G45!)
-        m = new THREE.MeshStandardMaterial({
-          color: 0x0c0f14,
-          roughness: 0.24,
-          metalness: 0.16,
-          envMapIntensity: 0.72,
-        });
+    if (/^redbull_paint/.test(name)) m = sharedLambert.paint;
+    else if (/^redbull_color/.test(name)) m = sharedLambert.accent;
+    else if (/^redbull_carbon1|^redbull_carbon2|^redbull_carbon3/.test(name)) m = sharedLambert.carbon;
+    else if (/^redbull_detail/.test(name)) m = sharedLambert.detail;
+    else if (/^redbull_wheel_hub/.test(name)) m = sharedLambert.hub;
+    else if (/^sidewall/.test(name)) {
+      m = orig.clone();
+      m.normalMap = null;
+      m.roughnessMap = null;
+      if (m.isMeshStandardMaterial) {
+        m = new THREE.MeshLambertMaterial({ color: m.color, map: m.map });
       }
-    } else if (/^redbull_color/.test(name)) {
-      m = new THREE.MeshLambertMaterial({ color: driverCfg.accent });
-    } else if (/^redbull_carbon1|^redbull_carbon2|^redbull_carbon3/.test(name)) {
-      m = new THREE.MeshLambertMaterial({ color: 0x1a1f27 });
-    } else if (/^redbull_detail/.test(name)) {
-      m = new THREE.MeshLambertMaterial({ color: 0x353d49 });
-    } else if (/^redbull_wheel_hub/.test(name)) {
-      m = isLowGfx
-        ? new THREE.MeshLambertMaterial({ color: 0x2d3540 })
-        : new THREE.MeshStandardMaterial({ color: 0x2b323d, metalness: 0.65, roughness: 0.35 });
-    } else if (/^sidewall/.test(name)) {
-      m = orig.clone();
-      if (!isLowGfx) { m.roughness = 0.76; m.metalness = 0.05; }
-    } else if (/^redbull_mirror/.test(name)) {
-      // Sleek dark-tinted compact mirrors (no glowing light-blue slabs!)
-      m = new THREE.MeshLambertMaterial({ color: 0x486078 });
-    } else if (/^gp21_LCD/.test(name)) {
-      m = orig.clone();
-      m.emissive = new THREE.Color(0x1e293b);
-      m.emissiveIntensity = 0.65;
+    } else if (/^redbull_mirror/.test(name)) m = sharedLambert.mirror;
+    else if (/^gp21_LCD/.test(name)) {
+      m = new THREE.MeshBasicMaterial({ map: orig.map || null, color: orig.map ? 0xffffff : 0x1e293b });
     } else {
-      m = orig.clone();
+      m = orig.isMeshStandardMaterial
+        ? new THREE.MeshLambertMaterial({ color: orig.color, map: orig.map })
+        : orig.clone();
     }
-    if (isLowGfx && m.normalMap) m.normalMap = null;
-    if (isLowGfx && m.roughnessMap) m.roughnessMap = null;
+    if (m.normalMap) m.normalMap = null;
+    if (m.roughnessMap) m.roughnessMap = null;
     m.needsUpdate = true;
     matCache.set(orig.uuid, m);
     return m;
   }
 
-  for (const part of template.bodyMeshes) {
-    const mesh = new THREE.Mesh(part.geom, customizeMaterial(part.mat));
-    mesh.castShadow = !isLowGfx;
-    mesh.receiveShadow = false;
-    bodyTilt.add(mesh);
+  for (const part of mergeSameMatMeshes(template.bodyMeshes, customizeMaterial)) {
+    bodyTilt.add(new THREE.Mesh(part.geom, part.mat));
   }
 
-  // SEPARATED MATTE DARK CARBON HALO (ZERO silver, ZERO chrome, ZERO glare!)
+  // SEPARATED MATTE DARK CARBON HALO (merged into 1 mesh, ZERO silver/chrome glare!)
   const haloMatteBlack = new THREE.MeshLambertMaterial({ color: 0x161a22 });
-  for (const hg of template.haloGeoms) {
-    const hMesh = new THREE.Mesh(hg, haloMatteBlack);
-    hMesh.name = 'halo_matte_black';
-    hMesh.castShadow = !isLowGfx;
-    bodyTilt.add(hMesh);
+  if (template.haloGeoms.length > 0) {
+    const haloParts = template.haloGeoms.map((g) => ({ geom: g, mat: haloMatteBlack }));
+    for (const mp of mergeSameMatMeshes(haloParts, () => haloMatteBlack)) {
+      const hMesh = new THREE.Mesh(mp.geom, haloMatteBlack);
+      hMesh.name = 'halo_matte_black';
+      bodyTilt.add(hMesh);
+    }
   }
 
-  // Signature LUMIERE crimson red racing lines (exact measured RB22 nose contour!)
-  const accentMat = new THREE.MeshLambertMaterial({ color: driverCfg.accent });
+  // Signature LUMIERE crimson red racing lines
+  const accentMat = sharedLambert.accent;
   const finStripe = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.22, 1.32), accentMat);
   finStripe.position.set(0, 0.87, -0.78);
   bodyTilt.add(finStripe);
@@ -444,7 +504,7 @@ export async function createF1CarRig(driverCfg, url, isLowGfx = false) {
   ];
   const noseCurve = new THREE.CatmullRomCurve3(nosePoints);
   const ribVerts = [], ribIdx = [];
-  const segs = 22, hw = 0.018;
+  const segs = 16, hw = 0.018;
   for (let i = 0; i <= segs; i++) {
     const p = noseCurve.getPoint(i / segs);
     ribVerts.push(-hw, p.y, p.z, hw, p.y, p.z);
@@ -494,7 +554,7 @@ export async function createF1CarRig(driverCfg, url, isLowGfx = false) {
 
   // Driver helmet (hidden in Cockpit view)
   const helmetGroup = new THREE.Group();
-  const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.145, 10, 8), accentMat);
+  const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.145, 8, 6), accentMat);
   helmet.scale.set(0.92, 1.0, 1.12);
   helmet.position.set(0, 0.72, 0.14);
   const visor = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.065, 0.12), haloMatteBlack);
@@ -502,18 +562,18 @@ export async function createF1CarRig(driverCfg, url, isLowGfx = false) {
   helmetGroup.add(helmet, visor);
   bodyTilt.add(helmetGroup);
 
-  // Steering wheel + LEDs + gloved hands
+  // Steering wheel + LEDs + gloved hands (merged where materials match!)
   const steeringWheelPivot = new THREE.Group();
   steeringWheelPivot.position.copy(STEER_WHEEL_PIVOT_MODEL);
-  for (const part of template.steeringGeoms) {
-    steeringWheelPivot.add(new THREE.Mesh(part.geom, customizeMaterial(part.mat)));
+  for (const part of mergeSameMatMeshes(template.steeringGeoms, customizeMaterial)) {
+    steeringWheelPivot.add(new THREE.Mesh(part.geom, part.mat));
   }
   const brow = new THREE.Mesh(new THREE.BoxGeometry(0.098, 0.017, 0.026), haloMatteBlack);
   brow.position.set(0, 0.072, -0.056);
   steeringWheelPivot.add(brow);
 
   const ledMeshes = [];
-  const ledGeo = new THREE.SphereGeometry(0.0045, 6, 4);
+  const ledGeo = new THREE.BoxGeometry(0.008, 0.008, 0.006);
   for (let i = 0; i < 7; i++) {
     const lm = new THREE.Mesh(ledGeo, new THREE.MeshBasicMaterial({ color: 0x1e293b }));
     lm.userData.onColor = i < 2 ? 0x22c55e : i < 5 ? 0xef4444 : 0x3b82f6;
@@ -526,7 +586,7 @@ export async function createF1CarRig(driverCfg, url, isLowGfx = false) {
   const hands = buildDriverHands(driverCfg, steeringWheelPivot);
   bodyTilt.add(hands.armsGroup);
 
-  // Wheels
+  // Wheels (merged by material per quadrant!)
   const wheelSteerPivots = [];
   const wheelSpinPivots = [];
   for (let q = 0; q < 4; q++) {
@@ -534,10 +594,8 @@ export async function createF1CarRig(driverCfg, url, isLowGfx = false) {
     sp.position.copy(WHEEL_CENTERS[q]);
     sp.position.y += GROUND_OFFSET_Y;
     const rp = new THREE.Group();
-    for (const part of template.wheelGeoms[q]) {
-      const mesh = new THREE.Mesh(part.geom, customizeMaterial(part.mat));
-      mesh.castShadow = !isLowGfx;
-      rp.add(mesh);
+    for (const part of mergeSameMatMeshes(template.wheelGeoms[q], customizeMaterial)) {
+      rp.add(new THREE.Mesh(part.geom, part.mat));
     }
     sp.add(rp);
     root.add(sp);
@@ -545,12 +603,9 @@ export async function createF1CarRig(driverCfg, url, isLowGfx = false) {
     wheelSpinPivots.push(rp);
   }
 
-  // Contact shadow blob
+  // Contact shadow blob (shared material & geometry across all cars!)
   const blob = getSharedShadowBlob();
-  const shadowBlob = new THREE.Mesh(
-    blob.geo,
-    new THREE.MeshBasicMaterial({ map: blob.tex, transparent: true, depthWrite: false, opacity: 0.72 })
-  );
+  const shadowBlob = new THREE.Mesh(blob.geo, getSharedShadowBlobMat());
   shadowBlob.position.y = 0.03;
   root.add(shadowBlob);
 
@@ -563,7 +618,8 @@ export async function createF1CarRig(driverCfg, url, isLowGfx = false) {
     bodyTilt.rotation.z = THREE.MathUtils.clamp(state.visualRoll + (state.suspRoll || 0), -0.055, 0.055);
     bodyTilt.rotation.x = THREE.MathUtils.clamp(state.visualPitch + (state.suspPitch || 0), -0.042, 0.038);
 
-    const frontWheelYaw = -state.steer * state.currentSteerLock;
+    // Visual front tyres match physics EXACTLY!
+    const frontWheelYaw = state.frontWheelAngle !== undefined ? state.frontWheelAngle : -state.steer * state.currentSteerLock;
     wheelSteerPivots[0].rotation.y = frontWheelYaw;
     wheelSteerPivots[1].rotation.y = frontWheelYaw;
 
@@ -590,60 +646,98 @@ export async function createF1CarRig(driverCfg, url, isLowGfx = false) {
   return { root, bodyTilt, steeringWheelPivot, wheelSteerPivots, wheelSpinPivots, helmetGroup, syncVisuals };
 }
 
-// Ultra-lean AI F1 Car Rig (4,798 tris, 6 draw calls, NO shadow map cost, NO arm IK overhead!)
-const aiDarkMatShared = new THREE.MeshLambertMaterial({ color: 0x1a1e26 });
-const aiWheelMatShared = new THREE.MeshLambertMaterial({ color: 0x20252d });
-export async function createAICarRig(driverCfg) {
+// INSTANCED AI F1 FLEET — Renders ALL 11 AI cars (4,798 tris each, turning front wheels, spinning wheels, shadow blobs!)
+// in ONLY 5 DRAW CALLS TOTAL (down from ~88 draw calls!!)!
+export async function createInstancedAIFleet(aiConfigs) {
   const g = await loadAITemplate();
-  const root = new THREE.Group();
-  root.name = `car_${driverCfg.id}`;
+  const count = aiConfigs.length;
+  const group = new THREE.Group();
+  group.name = 'ai_fleet_instanced';
 
-  const bodyTilt = new THREE.Group();
-  bodyTilt.position.y = GROUND_OFFSET_Y;
-  root.add(bodyTilt);
+  const paintInst = new THREE.InstancedMesh(g.paint, new THREE.MeshLambertMaterial({ color: 0xffffff }), count);
+  const darkInst = new THREE.InstancedMesh(g.dark, new THREE.MeshLambertMaterial({ color: 0x1a1e26 }), count);
+  const accentInst = g.accent ? new THREE.InstancedMesh(g.accent, new THREE.MeshLambertMaterial({ color: 0xffffff }), count) : null;
+  const wheelInst = new THREE.InstancedMesh(g.wheel_fl, new THREE.MeshLambertMaterial({ color: 0x20252d }), count * 4);
+  const shadowInst = new THREE.InstancedMesh(getSharedShadowBlob().geo, getSharedShadowBlobMat(), count);
 
-  const paintMat = new THREE.MeshLambertMaterial({ color: driverCfg.paint });
-  const accentMat = new THREE.MeshLambertMaterial({ color: driverCfg.accent });
+  const colorTmp = new THREE.Color();
+  for (let i = 0; i < count; i++) {
+    colorTmp.setHex(aiConfigs[i].paint);
+    paintInst.setColorAt(i, colorTmp);
+    if (accentInst) {
+      colorTmp.setHex(aiConfigs[i].accent);
+      accentInst.setColorAt(i, colorTmp);
+    }
+  }
+  if (paintInst.instanceColor) paintInst.instanceColor.needsUpdate = true;
+  if (accentInst?.instanceColor) accentInst.instanceColor.needsUpdate = true;
 
-  bodyTilt.add(new THREE.Mesh(g.paint, paintMat));
-  bodyTilt.add(new THREE.Mesh(g.dark, aiDarkMatShared));
-  if (g.accent) bodyTilt.add(new THREE.Mesh(g.accent, accentMat));
+  paintInst.frustumCulled = false;
+  darkInst.frustumCulled = false;
+  if (accentInst) accentInst.frustumCulled = false;
+  wheelInst.frustumCulled = false;
+  shadowInst.frustumCulled = false;
 
-  const wheelNames = ['wheel_fl', 'wheel_fr', 'wheel_rl', 'wheel_rr'];
-  const wheelSteerPivots = [];
-  const wheelSpinPivots = [];
-  for (let q = 0; q < 4; q++) {
-    const sp = new THREE.Group();
-    sp.position.copy(WHEEL_CENTERS[q]);
-    sp.position.y += GROUND_OFFSET_Y;
-    const rp = new THREE.Group();
-    rp.add(new THREE.Mesh(g[wheelNames[q]], aiWheelMatShared));
-    sp.add(rp);
-    root.add(sp);
-    wheelSteerPivots.push(sp);
-    wheelSpinPivots.push(rp);
+  group.add(paintInst, darkInst, wheelInst, shadowInst);
+  if (accentInst) group.add(accentInst);
+
+  // Pre-allocated scratch math (ZERO heap allocations per frame!)
+  const mCar = new THREE.Matrix4();
+  const mTilt = new THREE.Matrix4();
+  const mBody = new THREE.Matrix4();
+  const mShadow = new THREE.Matrix4();
+  const mWheelLocal = new THREE.Matrix4();
+  const mWheelWorld = new THREE.Matrix4();
+  const qCar = new THREE.Quaternion();
+  const qTilt = new THREE.Quaternion();
+  const qWheel = new THREE.Quaternion();
+  const eTmp = new THREE.Euler(0, 0, 0, 'YXZ');
+  const vPos = new THREE.Vector3();
+  const vScale1 = new THREE.Vector3(1, 1, 1);
+
+  function syncFleet(aiStates) {
+    for (let i = 0; i < count; i++) {
+      const s = aiStates[i];
+      eTmp.set(s.roadPitch || 0, s.yaw, 0, 'YXZ');
+      qCar.setFromEuler(eTmp);
+      vPos.set(s.x, s.y, s.z);
+      mCar.compose(vPos, qCar, vScale1);
+
+      const bounce = THREE.MathUtils.clamp(s.suspBounce || 0, -0.03, 0.03);
+      const roll = THREE.MathUtils.clamp(s.visualRoll || 0, -0.045, 0.045);
+      eTmp.set(0, 0, roll, 'YXZ');
+      qTilt.setFromEuler(eTmp);
+      vPos.set(0, GROUND_OFFSET_Y + bounce, 0);
+      mTilt.compose(vPos, qTilt, vScale1);
+      mBody.multiplyMatrices(mCar, mTilt);
+
+      paintInst.setMatrixAt(i, mBody);
+      darkInst.setMatrixAt(i, mBody);
+      if (accentInst) accentInst.setMatrixAt(i, mBody);
+
+      vPos.set(0, 0.03, 0);
+      qTilt.identity();
+      mTilt.compose(vPos, qTilt, vScale1);
+      mShadow.multiplyMatrices(mCar, mTilt);
+      shadowInst.setMatrixAt(i, mShadow);
+
+      const fy = s.frontWheelAngle !== undefined ? s.frontWheelAngle : -s.steer * s.currentSteerLock;
+      for (let q = 0; q < 4; q++) {
+        const wc = WHEEL_CENTERS[q];
+        eTmp.set(s.wheelSpin, q < 2 ? fy : 0, 0, 'YXZ');
+        qWheel.setFromEuler(eTmp);
+        vPos.set(wc.x, wc.y + GROUND_OFFSET_Y, wc.z);
+        mWheelLocal.compose(vPos, qWheel, vScale1);
+        mWheelWorld.multiplyMatrices(mCar, mWheelLocal);
+        wheelInst.setMatrixAt(i * 4 + q, mWheelWorld);
+      }
+    }
+    paintInst.instanceMatrix.needsUpdate = true;
+    darkInst.instanceMatrix.needsUpdate = true;
+    if (accentInst) accentInst.instanceMatrix.needsUpdate = true;
+    wheelInst.instanceMatrix.needsUpdate = true;
+    shadowInst.instanceMatrix.needsUpdate = true;
   }
 
-  const blob = getSharedShadowBlob();
-  const shadowBlob = new THREE.Mesh(
-    blob.geo,
-    new THREE.MeshBasicMaterial({ map: blob.tex, transparent: true, depthWrite: false, opacity: 0.65 })
-  );
-  shadowBlob.position.y = 0.03;
-  root.add(shadowBlob);
-
-  function syncVisuals(state) {
-    root.position.set(state.x, state.y, state.z);
-    root.rotation.order = 'YXZ';
-    root.rotation.set(state.roadPitch || 0, state.yaw, 0);
-    bodyTilt.position.y = GROUND_OFFSET_Y + THREE.MathUtils.clamp(state.suspBounce || 0, -0.03, 0.03);
-    bodyTilt.rotation.z = THREE.MathUtils.clamp(state.visualRoll || 0, -0.045, 0.045);
-
-    const fy = -state.steer * state.currentSteerLock;
-    wheelSteerPivots[0].rotation.y = fy;
-    wheelSteerPivots[1].rotation.y = fy;
-    for (let i = 0; i < 4; i++) wheelSpinPivots[i].rotation.x = state.wheelSpin;
-  }
-
-  return { root, bodyTilt, wheelSteerPivots, wheelSpinPivots, syncVisuals };
+  return { group, syncFleet };
 }

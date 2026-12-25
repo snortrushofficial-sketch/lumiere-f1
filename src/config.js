@@ -8,19 +8,19 @@ export const CAR_SPEC = {
   aeroDrag: 0.00215,       // drag deceleration coefficient * v^2
   rollingDrag: 0.55,       // m/s^2 base rolling resistance
   brakeDecel: 34.0,        // m/s^2 F1 carbon brakes
-  baseLateralGrip: 33.5,   // m/s^2 (~3.41 G) crisp mechanical slick-tyre grip
-  aeroLateralGrip: 28.0,   // m/s^2 (+2.85 G downforce at 315 km/h)
-  maxSteerRad: 0.53,       // 30.4 deg front-tyre full lock at low speed (sharp visible turn!)
-  steerInitialBite: 0.18,  // instant subtle bite on frame 1 (ZERO dead zone!)
-  steerRampFast: 16.0,     // /s -> snappy 0.18 -> 0.50 in ~20 ms
-  steerRampIn: 10.5,       // /s -> full lock in ~95-105 ms (< 120 ms target!)
-  steerRampReturn: 16.0,   // /s -> silky smooth return to centre (~62 ms)
-  steerCrossRate: 22.0,    // /s -> controlled crisp LEFT <-> RIGHT chicane flip
+  baseLateralGrip: 48.0,   // m/s^2 (~4.9 G) crisp agile F1 mechanical grip for sharp rotation
+  aeroLateralGrip: 36.0,   // m/s^2 (+3.7 G downforce at 315 km/h)
+  maxSteerRad: 0.72,       // 41.3 deg front-tyre full lock at low speed (tight 3.88 m circle!)
+  steerInitialBite: 0.28,  // instant zero-dead-zone bite on frame 1
+  steerRampFast: 22.0,     // /s -> snappy 0.28 -> 0.55 in ~12 ms
+  steerRampIn: 14.5,       // /s -> full lock in ~67-83 ms (strictly < 100 ms!)
+  steerRampReturn: 22.0,   // /s -> silky fast return to centre (~45 ms)
+  steerCrossRate: 30.0,    // /s -> instant crisp LEFT <-> RIGHT chicane flip
   wheelbase: 3.402,        // matches rb22.glb FL(+1.701) to RL(-1.701)
   wheelRadius: 0.354,      // matches rb22.glb tyre radius
   carRadius: 1.15,         // collision footprint half-width
   carHalfLength: 2.45,     // collision footprint half-length
-  steeringWheelVisualMaxRad: 1.12,
+  steeringWheelVisualMaxRad: 1.25,
 };
 
 export const RACE_LAPS = 3;

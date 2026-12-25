@@ -215,9 +215,7 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
   const maxAniso = isLowGfx ? 1 : 2;
 
   const skyTex = getCachedTex(texLoader, weatherDef.skyTex, 1, 1, true, 1);
-  const asphaltDiff = getCachedTex(texLoader, '/textures/asphalt_diff.jpg', 1, 1, true, maxAniso);
-  const asphaltNor = isLowGfx ? null : getCachedTex(texLoader, '/textures/asphalt_nor.jpg', 1, 1, false, maxAniso);
-  const asphaltRough = isLowGfx ? null : getCachedTex(texLoader, '/textures/asphalt_rough.jpg', 1, 1, false, maxAniso);
+  const asphaltDiff = getCachedTex(texLoader, '/textures/asphalt_daylight.jpg', 1, 1, true, maxAniso);
   const grassDiff = getCachedTex(texLoader, trackDef.grassTex, 1, 1, true, maxAniso);
   const hillDiff = getCachedTex(texLoader, '/textures/hill_diff.jpg', 54, 54, true, maxAniso);
   const gravelDiff = getCachedTex(texLoader, '/textures/gravel_diff.jpg', 1, 1, true, maxAniso);
@@ -237,7 +235,7 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
 
   // --- 2. Textured Rolling Hills (unique palette & height per track!) ---
   const terrainSize = 1900;
-  const terrainSegs = isLowGfx ? 44 : 76;
+  const terrainSegs = isLowGfx ? 44 : 68;
   const terrainGeo = new THREE.PlaneGeometry(terrainSize, terrainSize, terrainSegs, terrainSegs);
   terrainGeo.rotateX(-Math.PI / 2);
   const tPos = terrainGeo.attributes.position;
@@ -250,19 +248,19 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
 
   const elevAmp = trackDef.id === 'verde' ? 0.52 : trackDef.id === 'silvercrest' ? 0.85 : 1.0;
   function terrainHeight(wx, wz, trackY, dist) {
-    if (dist < 24) return trackY - 0.16;
+    if (dist < 32) return trackY - 0.55;
     const onPad =
-      (wx > 14 && wx < 58 && wz > -105 && wz < 55) ||
-      (wx < -14 && wx > -48 && wz > -85 && wz < 32);
-    if (onPad) return trackY - 0.12;
-    const closeRise = THREE.MathUtils.smoothstep(dist, 24, 98);
-    const farRise = THREE.MathUtils.smoothstep(dist, 80, 260);
+      (wx > 12 && wx < 66 && wz > -128 && wz < 68) ||
+      (wx < -12 && wx > -56 && wz > -128 && wz < 48);
+    if (onPad) return trackY - 0.35;
+    const closeRise = THREE.MathUtils.smoothstep(dist, 32, 108);
+    const farRise = THREE.MathUtils.smoothstep(dist, 88, 260);
     const ridge =
       Math.sin(wx * 0.0095 + 0.6) * Math.cos(wz * 0.0082) * 26 * elevAmp +
       Math.sin((wx - wz) * 0.006) * 20 * elevAmp +
       Math.sin(wx * 0.025 + wz * 0.019) * 5.5;
     const sideSlope = (closeRise * 22 + farRise * 30 + Math.max(0, dist - 220) * 0.09) * elevAmp;
-    return trackY - 0.16 + Math.max(-2.5, sideSlope * 0.68 + ridge * closeRise);
+    return trackY - 0.55 + Math.max(-2.0, sideSlope * 0.68 + ridge * closeRise);
   }
 
   for (let i = 0; i < tPos.count; i++) {
@@ -328,19 +326,18 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
   // --- 3. Photo-Textured Asphalt (with wet sky reflection in Rain!) ---
   const halfW = TRACK_WIDTH * 0.5;
   const isWet = weatherDef.isWet;
-  const roadMat = isLowGfx
-    ? new THREE.MeshLambertMaterial({ map: asphaltDiff, color: isWet ? 0xaab4c0 : 0xffffff })
-    : new THREE.MeshStandardMaterial({
+  const roadMat = isWet
+    ? new THREE.MeshPhongMaterial({
         map: asphaltDiff,
-        normalMap: asphaltNor,
-        normalScale: new THREE.Vector2(isWet ? 0.25 : 0.55, isWet ? 0.25 : 0.55),
-        roughnessMap: isWet ? null : asphaltRough,
-        roughness: isWet ? 0.29 : 0.86,
-        metalness: isWet ? 0.26 : 0.04,
-        envMapIntensity: isWet ? 1.18 : 0.45,
-        color: isWet ? 0x828e9b : 0xd6dce4,
+        color: 0xc2ccd8,
+        specular: 0xd0e0f0,
+        shininess: isLowGfx ? 48 : 82,
+      })
+    : new THREE.MeshLambertMaterial({
+        map: asphaltDiff,
+        color: 0xffffff,
       });
-  trackGroup.add(buildRibbon(halfW, -halfW, 0.0, 2.2, 6.2, roadMat, 'track_asphalt'));
+  trackGroup.add(buildRibbon(halfW, -halfW, 0.0, 2.2, 6.2, roadMat, 'track_asphalt', false));
 
   // Rubbered racing groove ribbon
   const grooveCanvas = document.createElement('canvas');
@@ -459,16 +456,20 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
   trackGroup.add(startLine);
 
   const gridSlots = [];
-  const gridBoxMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc });
+  const gridBarGeo = new THREE.PlaneGeometry(2.6, 0.16);
+  gridBarGeo.rotateX(-Math.PI / 2);
+  const gridInst = new THREE.InstancedMesh(gridBarGeo, new THREE.MeshBasicMaterial({ color: 0xf8fafc }), 12);
+  const gDummy = new THREE.Object3D();
   for (let i = 0; i < 12; i++) {
     const gx = i % 2 === 0 ? -3.3 : 3.3;
     const gz = -10 - i * 8.0; // P1 at z=-10 .. P12 at z=-98 (fits straight on all 3 tracks!)
     gridSlots.push({ x: gx, z: gz, yaw: 0 });
-    const front = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.16), gridBoxMat);
-    front.rotation.x = -Math.PI / 2;
-    front.position.set(gx, 0.028, gz + 2.8);
-    trackGroup.add(front);
+    gDummy.position.set(gx, 0.028, gz + 2.8);
+    gDummy.updateMatrix();
+    gridInst.setMatrixAt(i, gDummy.matrix);
   }
+  gridInst.instanceMatrix.needsUpdate = true;
+  trackGroup.add(gridInst);
 
   // --- 7. Photo-Textured Armco Barriers + Horizontal Tension-Cable Catch Fence ---
   const barrierOffset = halfW + KERB_WIDTH + RUNOFF_WIDTH + 0.5;
@@ -549,26 +550,32 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
     trackGroup.add(postInst);
   }
 
-  // --- 8. Steel Lattice Truss Start/Finish Gantry (merged steel material!) ---
+  // --- 8. Steel Lattice Truss Start/Finish Gantry (1 InstancedMesh draw call!) ---
   const gantry = new THREE.Group();
   const gantrySteel = new THREE.MeshLambertMaterial({ color: 0x475569 });
   const pillarX = barrierOffset + 1.5;
+  const gBoxes = [];
   for (const sx of [-pillarX, pillarX]) {
     for (const dx of [-0.45, 0.45]) for (const dz of [-0.45, 0.45]) {
-      const leg = new THREE.Mesh(new THREE.BoxGeometry(0.14, 9.0, 0.14), gantrySteel);
-      leg.position.set(sx + dx, 4.5, dz);
-      gantry.add(leg);
+      gBoxes.push([sx + dx, 4.5, dz, 0.14, 9.0, 0.14]);
     }
     for (let hy = 1.8; hy <= 8.5; hy += 2.2) {
-      const rung = new THREE.Mesh(new THREE.BoxGeometry(1.05, 0.11, 1.05), gantrySteel);
-      rung.position.set(sx, hy, 0);
-      gantry.add(rung);
+      gBoxes.push([sx, hy, 0, 1.05, 0.11, 1.05]);
     }
   }
-  const bridgeTop = new THREE.Mesh(new THREE.BoxGeometry(pillarX * 2 + 1.2, 0.22, 1.2), gantrySteel);
-  bridgeTop.position.set(0, 8.95, 0); gantry.add(bridgeTop);
-  const bridgeBot = new THREE.Mesh(new THREE.BoxGeometry(pillarX * 2 + 1.2, 0.22, 1.2), gantrySteel);
-  bridgeBot.position.set(0, 7.25, 0); gantry.add(bridgeBot);
+  gBoxes.push([0, 8.95, 0, pillarX * 2 + 1.2, 0.22, 1.2]);
+  gBoxes.push([0, 7.25, 0, pillarX * 2 + 1.2, 0.22, 1.2]);
+  const steelInst = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1), gantrySteel, gBoxes.length);
+  const sDum = new THREE.Object3D();
+  for (let i = 0; i < gBoxes.length; i++) {
+    const [bx, by, bz, sw, sh, sd] = gBoxes[i];
+    sDum.position.set(bx, by, bz);
+    sDum.scale.set(sw, sh, sd);
+    sDum.updateMatrix();
+    steelInst.setMatrixAt(i, sDum.matrix);
+  }
+  steelInst.instanceMatrix.needsUpdate = true;
+  gantry.add(steelInst);
 
   const banCanvas = document.createElement('canvas');
   banCanvas.width = 1280; banCanvas.height = 112;
@@ -579,9 +586,8 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
   bn.fillText(`LUMIERE  ·  ${trackDef.name.toUpperCase()}`, 640, 58);
   const banTex = new THREE.CanvasTexture(banCanvas);
   banTex.colorSpace = THREE.SRGBColorSpace;
-  const banner = new THREE.Mesh(new THREE.PlaneGeometry(23, 1.8), new THREE.MeshBasicMaterial({ map: banTex }));
+  const banner = new THREE.Mesh(new THREE.PlaneGeometry(23, 1.8), new THREE.MeshBasicMaterial({ map: banTex, side: THREE.DoubleSide }));
   banner.position.set(0, 8.1, -0.63); banner.rotation.y = Math.PI; gantry.add(banner);
-  const bannerBack = banner.clone(); bannerBack.position.set(0, 8.1, 0.63); bannerBack.rotation.y = 0; gantry.add(bannerBack);
   trackGroup.add(gantry);
 
   // --- 9. Grandstand with Photo-Textured Crowd & Pit Building ---
@@ -668,7 +674,7 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
   // --- 11. Photo-Textured Natural Trees (1 InstancedMesh draw call, strictly >= 25m off road!) ---
   const rand = mulberry32(trackDef.id === 'verde' ? 2222 : trackDef.id === 'silvercrest' ? 3333 : 1337);
   const treeCoords = [];
-  const maxTrees = isLowGfx ? 95 : 190;
+  const maxTrees = isLowGfx ? 55 : 105;
   for (let attempt = 0; attempt < 2600 && treeCoords.length < maxTrees; attempt++) {
     const wx = -640 + rand() * 860;
     const wz = -480 + rand() * 1060;

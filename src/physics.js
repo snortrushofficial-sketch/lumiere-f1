@@ -20,6 +20,7 @@ export function createCarState(driverCfg, gridSlot) {
     throttle: 0,                // 0..1
     brake: 0,                   // 0..1
     currentSteerLock: CAR_SPEC.maxSteerRad,
+    frontWheelAngle: 0,
     wheelSpin: 0,
     visualRoll: 0,
     visualPitch: 0,
@@ -205,24 +206,25 @@ export function stepCarPhysics(state, input, dt, track, raceTime, raceActive, st
     newVFwd = 0;
   }
 
-  // Speed-sensitive progressive steering lock:
-  // effortless agility in hairpins (28.6° @ 0 -> 19.2° @ 100 -> 14.7° @ 180),
-  // calm & razor-stable down 300+ km/h straights (9.2° @ 315 km/h).
+  // Speed-sensitive steering lock:
+  // ultra-tight low-speed hairpin agility (41.3° @ 0 -> 29.5° @ 100 -> 22.2° @ 200),
+  // sharp & visibly responsive at high speed too (17.3° @ 315 km/h).
   const speedFrac = Math.min(1, Math.abs(newVFwd) / CAR_SPEC.maxSpeed);
   const sens = state.isPlayer ? Math.max(0.6, Math.min(2.0, steerSensitivity)) : 1.0;
-  const baseLock = CAR_SPEC.maxSteerRad * (1.0 - 0.68 * Math.pow(speedFrac, 0.66));
-  const steerLock = Math.min(0.64, baseLock * sens);
+  const baseLock = CAR_SPEC.maxSteerRad * (1.0 - 0.58 * Math.pow(speedFrac, 0.70));
+  const steerLock = Math.min(0.78, baseLock * sens);
   state.currentSteerLock = steerLock;
 
-  // Non-linear response curve: micro-taps stay silky, full hold bites hard!
-  const shapedSteer = Math.sign(state.steer) * Math.pow(Math.abs(state.steer), 1.18);
+  // Responsive curve: small tap = small crisp turn, full hold = sharp full lock (ZERO dead zone!)
+  const shapedSteer = Math.sign(state.steer) * Math.pow(Math.abs(state.steer), 1.12);
 
   // UNIFIED SIGN CONVENTION:
   // steer = -1 (LEFT)  => frontWheelYaw = +steerLock => yaw INCREASES (CCW from above, turns LEFT!)
   // steer = +1 (RIGHT) => frontWheelYaw = -steerLock => yaw DECREASES (CW from above, turns RIGHT!)
   const frontWheelAngle = -shapedSteer * steerLock;
+  state.frontWheelAngle = frontWheelAngle;
 
-  // Crisp bicycle-model turn-in, clamped by realistic F1 tyre + aero downforce grip!
+  // Crisp bicycle-model turn-in, clamped by high-agility F1 tyre + aero downforce grip!
   let yawRate = (newVFwd / CAR_SPEC.wheelbase) * Math.tan(frontWheelAngle);
   const maxLatAccel = (CAR_SPEC.baseLateralGrip + CAR_SPEC.aeroLateralGrip * speedFrac * speedFrac) * gripMult;
   if (Math.abs(newVFwd) > 1.0) {
@@ -232,14 +234,15 @@ export function stepCarPhysics(state, input, dt, track, raceTime, raceActive, st
   state.yaw += yawRate * dt;
   state.yawRate = yawRate;
 
-  // Compute new basis after yaw update
-  const nb = getCarVectors(state.yaw);
-  // Crisp high-grip lateral damping so the car tracks sharply into apexes with zero floaty lag
-  const latGripDecay = gripMult * (13.5 + 4.5 * speedFrac);
+  // Compute new basis after yaw update (zero heap allocation!)
+  const sinY = Math.sin(state.yaw);
+  const cosY = Math.cos(state.yaw);
+  // Crisp high-grip lateral damping so the car rotates sharply into apexes with zero lag
+  const latGripDecay = gripMult * (16.5 + 5.5 * speedFrac);
   const newVLat = vLat * Math.exp(-latGripDecay * dt);
 
-  state.vx = nb.fx * newVFwd + nb.lx * newVLat;
-  state.vz = nb.fz * newVFwd + nb.lz * newVLat;
+  state.vx = sinY * newVFwd + cosY * newVLat;
+  state.vz = cosY * newVFwd - sinY * newVLat;
   state.speed = newVFwd;
 
   state.x += state.vx * dt;
@@ -303,7 +306,7 @@ export function stepCarPhysics(state, input, dt, track, raceTime, raceActive, st
   state.suspPitch = (state.suspPitch || 0) + (pitchRipple - (state.suspPitch || 0)) * Math.min(1, 14 * dt);
 
   // Wrong-way check
-  const forwardDot = nb.fx * postInfo.sample.tangent.x + nb.fz * postInfo.sample.tangent.z;
+  const forwardDot = sinY * postInfo.sample.tangent.x + cosY * postInfo.sample.tangent.z;
   state.wrongWay = raceActive && newVFwd > 4 && forwardDot < -0.35;
 
   // Lap & sector progress tracking

@@ -1,4 +1,11 @@
 import * as THREE from 'three';
+import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
+import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
+import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
+import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
+import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
+import { OutputPass } from 'three/examples/jsm/postprocessing/OutputPass.js';
+import { FXAAShader } from 'three/examples/jsm/shaders/FXAAShader.js';
 import { CAR_SPEC, DRIVERS, RACE_LAPS, TRACKS, WEATHERS, speedToGear } from './config.js';
 import { buildTrack } from './track.js';
 import { createF1CarRig, createInstancedAIFleet } from './carModel.js';
@@ -122,27 +129,116 @@ let displayFps = 60;
 let audio = new EngineAudio();
 let lastCameraFov = -1;
 
-// Renderer / Scene / Camera (pixel ratio capped at 1.25, no MSAA, no shadow pass -> huge Adreno 619 win!)
+// Renderer / Scene / Camera (HDRI + soft 512 shadows + ACES + Bloom + FXAA + Grading + Vignette!)
 const renderer = new THREE.WebGLRenderer({
   canvas,
-  antialias: false,
+  antialias: false, // FXAA handles crisp anti-aliasing cheaper on Adreno 619!
   powerPreference: 'high-performance',
 });
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
-renderer.shadowMap.enabled = false;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.enabled = !isLowGfx;
 
 const scene = new THREE.Scene();
 
-const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.08, 1150);
+const camera = new THREE.PerspectiveCamera(62, window.innerWidth / window.innerHeight, 0.08, 1250);
 
-const hemiLight = new THREE.HemisphereLight(0xcbe6ff, 0x76925c, 1.15);
+const hemiLight = new THREE.HemisphereLight(0xd0e4fa, 0x917a5f, 0.72);
 scene.add(hemiLight);
 
-const sunLight = new THREE.DirectionalLight(0xfff6e0, 2.35);
-sunLight.castShadow = false;
+const sunLight = new THREE.DirectionalLight(0xfff1d6, 2.85);
+sunLight.castShadow = !isLowGfx;
+sunLight.shadow.mapSize.set(512, 512);
+sunLight.shadow.camera.near = 20;
+sunLight.shadow.camera.far = 320;
+const sBound = 36;
+sunLight.shadow.camera.left = -sBound;
+sunLight.shadow.camera.right = sBound;
+sunLight.shadow.camera.top = sBound;
+sunLight.shadow.camera.bottom = -sBound;
+sunLight.shadow.bias = -0.0007;
+sunLight.shadow.radius = 2.6;
 scene.add(sunLight);
 scene.add(sunLight.target);
+
+// Cached real Poly Haven HDRIs -> used as BOTH crisp cloud sky background AND PBR car reflection environment!
+const rgbeLoader = new RGBELoader();
+const pmrem = new THREE.PMREMGenerator(renderer);
+pmrem.compileEquirectangularShader();
+const hdriCache = new Map();
+async function loadWeatherHDRI(wDef) {
+  if (hdriCache.has(wDef.id)) return hdriCache.get(wDef.id);
+  const hdrTex = await rgbeLoader.loadAsync(wDef.hdriUrl);
+  hdrTex.mapping = THREE.EquirectangularReflectionMapping;
+  const envRT = pmrem.fromEquirectangular(hdrTex);
+  const entry = { bg: hdrTex, env: envRT.texture };
+  hdriCache.set(wDef.id, entry);
+  return entry;
+}
+
+// Post-processing composer (Standard mode only; Low GFX renders directly for max speed!)
+const GradeVignetteShader = {
+  uniforms: {
+    tDiffuse: { value: null },
+    uVignette: { value: 0.24 },
+    uWarmth: { value: 0.03 },
+    uSaturation: { value: 1.07 },
+    uContrast: { value: 1.05 },
+  },
+  vertexShader: `
+    varying vec2 vUv;
+    void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }
+  `,
+  fragmentShader: `
+    uniform sampler2D tDiffuse;
+    uniform float uVignette;
+    uniform float uWarmth;
+    uniform float uSaturation;
+    uniform float uContrast;
+    varying vec2 vUv;
+    void main() {
+      vec4 col = texture2D(tDiffuse, vUv);
+      vec3 c = col.rgb;
+      // Subtle filmic colour grade (warm sunlit highlights, crisp shadows)
+      c.r += uWarmth * (c.r * 0.6);
+      c.b -= uWarmth * 0.35 * (c.r * 0.5);
+      float luma = dot(c, vec3(0.2126, 0.7152, 0.0722));
+      c = mix(vec3(luma), c, uSaturation);
+      c = (c - 0.5) * uContrast + 0.5;
+      // Soft natural corner vignette
+      vec2 p = vUv - 0.5;
+      float vig = 1.0 - dot(p, p) * uVignette * 2.1;
+      c *= clamp(vig, 0.72, 1.0);
+      gl_FragColor = vec4(max(c, 0.0), col.a);
+    }
+  `,
+};
+
+const composer = new EffectComposer(renderer);
+const renderPass = new RenderPass(scene, camera);
+const bloomPass = new UnrealBloomPass(
+  new THREE.Vector2(window.innerWidth, window.innerHeight),
+  0.14, // subtle realistic glint on clearcoat & bright clouds
+  0.32,
+  0.96
+);
+const outputPass = new OutputPass();
+const fxaaPass = new ShaderPass(FXAAShader);
+const gradePass = new ShaderPass(GradeVignetteShader);
+// OutputPass MUST run before FXAA and sRGB contrast/vignette so darks never crush in linear HDR!
+composer.addPass(renderPass);
+composer.addPass(bloomPass);
+composer.addPass(outputPass);
+composer.addPass(fxaaPass);
+composer.addPass(gradePass);
+
+function syncComposerSize(w, h, dpr) {
+  composer.setPixelRatio(dpr);
+  composer.setSize(w, h);
+  bloomPass.resolution.set(Math.max(1, Math.floor(w * dpr * 0.5)), Math.max(1, Math.floor(h * dpr * 0.5)));
+  fxaaPass.material.uniforms['resolution'].value.set(1 / Math.max(1, w * dpr), 1 / Math.max(1, h * dpr));
+}
 
 let showFps = (() => {
   try {
@@ -175,16 +271,27 @@ function applyGraphicsAndWeather() {
   renderer.setPixelRatio(dpr);
   renderer.setSize(window.innerWidth, window.innerHeight);
   renderer.toneMappingExposure = w.exposure;
-  renderer.shadowMap.enabled = false;
-  sunLight.castShadow = false;
+  renderer.shadowMap.enabled = !isLowGfx;
+  sunLight.castShadow = !isLowGfx;
+  syncComposerSize(window.innerWidth, window.innerHeight, dpr);
 
-  scene.background = new THREE.Color(w.bgHex);
+  const cachedHdri = hdriCache.get(w.id);
+  if (!isLowGfx && cachedHdri) {
+    scene.background = cachedHdri.bg;
+    scene.environment = cachedHdri.env;
+    scene.environmentIntensity = w.envInt;
+  } else {
+    scene.background = new THREE.Color(w.bgHex);
+    scene.environment = cachedHdri ? cachedHdri.env : null;
+    scene.environmentIntensity = isLowGfx ? 0.35 : w.envInt;
+  }
   scene.fog = new THREE.FogExp2(w.fogHex, isLowGfx ? w.fogDensity * 0.85 : w.fogDensity);
-  scene.environment = null;
+  gradePass.uniforms.uWarmth.value = w.id === 'sunset' ? 0.08 : w.id === 'rain' ? -0.02 : w.id === 'cloudy' ? 0.0 : 0.03;
+  gradePass.uniforms.uSaturation.value = w.id === 'rain' ? 0.96 : w.id === 'sunset' ? 1.12 : 1.07;
 
   hemiLight.color.setHex(w.hemiSky);
   hemiLight.groundColor.setHex(w.hemiGround);
-  hemiLight.intensity = w.hemiInt * 1.12;
+  hemiLight.intensity = w.hemiInt;
   sunLight.color.setHex(w.sunColor);
   sunLight.intensity = w.sunInt;
 
@@ -273,9 +380,9 @@ function buildWeatherParticles() {
       new THREE.PointsMaterial({
         map: createSprayTexture(),
         color: 0xeaf2fa,
-        size: 2.35,
+        size: 1.85,
         transparent: true,
-        opacity: 0.44,
+        opacity: 0.24,
         depthWrite: false,
       })
     );
@@ -1068,7 +1175,15 @@ function tick(now) {
 
   updateWeatherParticles(rawDt);
   updateCamera(rawDt);
-  renderer.render(scene, camera);
+  if (!isLowGfx && playerEntry) {
+    const p = playerEntry.state;
+    const sp = getWeatherDef().sunPos;
+    sunLight.position.set(p.x + sp[0] * 0.65, p.y + sp[1] * 0.65, p.z + sp[2] * 0.65);
+    sunLight.target.position.set(p.x, p.y, p.z);
+    composer.render();
+  } else {
+    renderer.render(scene, camera);
+  }
 }
 
 // Debug & verification API

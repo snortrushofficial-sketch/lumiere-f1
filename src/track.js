@@ -210,32 +210,58 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
     };
   }
 
-  // Texture loader with mipmaps & capped anisotropy for Moto G45 smoothness
+  // Texture loader with mipmaps & crisp anisotropy for real PBR photo detail
   const texLoader = new THREE.TextureLoader();
-  const maxAniso = isLowGfx ? 1 : 2;
+  const maxAniso = isLowGfx ? 1 : 4;
 
-  const skyTex = getCachedTex(texLoader, weatherDef.skyTex, 1, 1, true, 1);
-  const asphaltDiff = getCachedTex(texLoader, '/textures/asphalt_daylight.jpg', 1, 1, true, maxAniso);
+  const isSoleil = trackDef.id === 'soleil';
+  const asphaltDiff = getCachedTex(texLoader, '/textures/pbr/asphalt_diff.jpg', 1, 1, true, maxAniso);
+  const asphaltNor = isLowGfx ? null : getCachedTex(texLoader, '/textures/pbr/asphalt_nor.jpg', 1, 1, false, maxAniso);
+  const asphaltRough = isLowGfx ? null : getCachedTex(texLoader, '/textures/pbr/asphalt_rough.jpg', 1, 1, false, maxAniso);
+
   const grassDiff = getCachedTex(texLoader, trackDef.grassTex, 1, 1, true, maxAniso);
-  const hillDiff = getCachedTex(texLoader, '/textures/hill_diff.jpg', 54, 54, true, maxAniso);
+  const grassNor = isLowGfx ? null : getCachedTex(texLoader, '/textures/pbr/grass_nor.jpg', 1, 1, false, maxAniso);
+  const grassRough = isLowGfx ? null : getCachedTex(texLoader, '/textures/pbr/grass_rough.jpg', 1, 1, false, maxAniso);
+
+  const hillDiff = getCachedTex(texLoader, isSoleil ? '/textures/pbr/hill_rock_diff.jpg' : '/textures/hill_diff.jpg', isSoleil ? 36 : 54, isSoleil ? 36 : 54, true, maxAniso);
+  const hillNor = isLowGfx ? null : getCachedTex(texLoader, isSoleil ? '/textures/pbr/hill_rock_nor.jpg' : '/textures/pbr/aerial_rock_nor.jpg', isSoleil ? 36 : 54, isSoleil ? 36 : 54, false, maxAniso);
+  const hillRough = isLowGfx ? null : getCachedTex(texLoader, isSoleil ? '/textures/pbr/hill_rock_rough.jpg' : '/textures/pbr/aerial_rock_rough.jpg', isSoleil ? 36 : 54, isSoleil ? 36 : 54, false, maxAniso);
+
   const gravelDiff = getCachedTex(texLoader, '/textures/gravel_diff.jpg', 1, 1, true, maxAniso);
+  const gravelNor = isLowGfx ? null : getCachedTex(texLoader, '/textures/pbr/gravel_nor.jpg', 1, 1, false, maxAniso);
+  const gravelRough = isLowGfx ? null : getCachedTex(texLoader, '/textures/pbr/gravel_rough.jpg', 1, 1, false, maxAniso);
+
   const kerbTex = getCachedTex(texLoader, '/textures/kerb_red_white.jpg', 1, 1, true, maxAniso);
-  const crowdTex = getCachedTex(texLoader, '/textures/crowd_photo.jpg', 3, 1, true, 1);
-  const pitTex = getCachedTex(texLoader, '/textures/concrete_pit.jpg', 2, 1, true, 1);
-  const barrierTex = getCachedTex(texLoader, '/textures/barrier_armco.jpg', 1, 1, true, 1);
-  const treeTex = getCachedTex(texLoader, trackDef.treeTex, 1, 1, true, 1);
+  const kerbNor = isLowGfx ? null : getCachedTex(texLoader, '/textures/pbr/kerb_nor.jpg', 1, 1, false, maxAniso);
+  const kerbRough = isLowGfx ? null : getCachedTex(texLoader, '/textures/pbr/kerb_rough.jpg', 1, 1, false, maxAniso);
+
+  const concDiff = getCachedTex(texLoader, '/textures/pbr/concrete_diff.jpg', 3, 2, true, maxAniso);
+  const concNor = isLowGfx ? null : getCachedTex(texLoader, '/textures/pbr/concrete_nor.jpg', 3, 2, false, maxAniso);
+  const concRough = isLowGfx ? null : getCachedTex(texLoader, '/textures/pbr/concrete_rough.jpg', 3, 2, false, maxAniso);
+
+  const metalDiff = getCachedTex(texLoader, '/textures/pbr/metal_diff.jpg', 2, 1, true, maxAniso);
+  const metalNor = isLowGfx ? null : getCachedTex(texLoader, '/textures/pbr/metal_nor.jpg', 2, 1, false, maxAniso);
+  const metalRough = isLowGfx ? null : getCachedTex(texLoader, '/textures/pbr/metal_rough.jpg', 2, 1, false, maxAniso);
+
+  const crowdTex = getCachedTex(texLoader, '/textures/crowd_photo.jpg', 3, 1, true, 2);
+  const pitTex = getCachedTex(texLoader, '/textures/concrete_pit.jpg', 2, 1, true, 2);
+  const treeTex = getCachedTex(texLoader, trackDef.treeTex, 1, 1, true, 2);
+  const bushTex = getCachedTex(texLoader, '/textures/pbr/bush_sage.png', 1, 1, true, 2);
 
   const trackGroup = new THREE.Group();
   trackGroup.name = 'track_world';
 
-  // --- 1. Photo-Derived Weather Sky Dome ---
-  const skyGeo = new THREE.SphereGeometry(1050, 24, 12);
-  const skyMat = new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, depthWrite: false, fog: false });
-  trackGroup.add(new THREE.Mesh(skyGeo, skyMat));
+  // Low GFX fallback sky sphere (Standard mode renders REAL Poly Haven HDRI clouds directly!)
+  if (isLowGfx) {
+    const skyTex = getCachedTex(texLoader, weatherDef.skyTex, 1, 1, true, 1);
+    const skyGeo = new THREE.SphereGeometry(1050, 24, 12);
+    const skyMat = new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, depthWrite: false, fog: false });
+    trackGroup.add(new THREE.Mesh(skyGeo, skyMat));
+  }
 
-  // --- 2. Textured Rolling Hills (unique palette & height per track!) ---
-  const terrainSize = 1900;
-  const terrainSegs = isLowGfx ? 44 : 68;
+  // --- 2. PBR Textured Rolling Hills & Distant Canyon Peaks ---
+  const terrainSize = 2000;
+  const terrainSegs = isLowGfx ? 44 : 76;
   const terrainGeo = new THREE.PlaneGeometry(terrainSize, terrainSize, terrainSegs, terrainSegs);
   terrainGeo.rotateX(-Math.PI / 2);
   const tPos = terrainGeo.attributes.position;
@@ -246,7 +272,7 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
   const colRock = new THREE.Color(trackDef.hillPalette.rock);
   const cTmp = new THREE.Color();
 
-  const elevAmp = trackDef.id === 'verde' ? 0.52 : trackDef.id === 'silvercrest' ? 0.85 : 1.0;
+  const elevAmp = trackDef.id === 'verde' ? 0.56 : trackDef.id === 'silvercrest' ? 0.90 : 1.18;
   function terrainHeight(wx, wz, trackY, dist) {
     if (dist < 32) return trackY - 0.55;
     const onPad =
@@ -254,13 +280,14 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
       (wx < -12 && wx > -56 && wz > -128 && wz < 48);
     if (onPad) return trackY - 0.35;
     const closeRise = THREE.MathUtils.smoothstep(dist, 32, 108);
-    const farRise = THREE.MathUtils.smoothstep(dist, 88, 260);
+    const farRise = THREE.MathUtils.smoothstep(dist, 95, 310);
     const ridge =
-      Math.sin(wx * 0.0095 + 0.6) * Math.cos(wz * 0.0082) * 26 * elevAmp +
-      Math.sin((wx - wz) * 0.006) * 20 * elevAmp +
-      Math.sin(wx * 0.025 + wz * 0.019) * 5.5;
-    const sideSlope = (closeRise * 22 + farRise * 30 + Math.max(0, dist - 220) * 0.09) * elevAmp;
-    return trackY - 0.55 + Math.max(-2.0, sideSlope * 0.68 + ridge * closeRise);
+      Math.sin(wx * 0.0095 + 0.6) * Math.cos(wz * 0.0082) * 30 * elevAmp +
+      Math.sin((wx - wz) * 0.0062) * 24 * elevAmp +
+      Math.sin(wx * 0.025 + wz * 0.019) * 6.5;
+    const peak = Math.pow(Math.max(0, Math.sin(wx * 0.0038 + wz * 0.0029 + 1.1)), 2) * 95 * farRise * elevAmp;
+    const sideSlope = (closeRise * 24 + farRise * 34 + Math.max(0, dist - 220) * 0.095) * elevAmp;
+    return trackY - 0.55 + Math.max(-2.0, sideSlope * 0.68 + ridge * closeRise + peak);
   }
 
   for (let i = 0; i < tPos.count; i++) {
@@ -273,20 +300,29 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
     tPos.setY(i, y);
 
     const patch = 0.5 + 0.5 * Math.sin(wx * 0.018) * Math.cos(wz * 0.015);
-    cTmp.copy(colLush).lerp(colMeadow, patch * 0.52);
-    cTmp.lerp(colMoss, (0.5 + 0.5 * Math.cos((wx + wz) * 0.013)) * 0.36);
-    const rockMix = THREE.MathUtils.smoothstep(y - sample.pos.y, 12, 36);
-    cTmp.lerp(colRock, rockMix * 0.62);
+    cTmp.copy(colLush).lerp(colMeadow, patch * 0.45);
+    cTmp.lerp(colMoss, (0.5 + 0.5 * Math.cos((wx + wz) * 0.013)) * 0.28);
+    const rockMix = THREE.MathUtils.smoothstep(y - sample.pos.y, 14, 48);
+    cTmp.lerp(colRock, rockMix * 0.68);
     tColors[i * 3] = cTmp.r;
     tColors[i * 3 + 1] = cTmp.g;
     tColors[i * 3 + 2] = cTmp.b;
   }
   terrainGeo.setAttribute('color', new THREE.BufferAttribute(tColors, 3));
   terrainGeo.computeVertexNormals();
-  const terrain = new THREE.Mesh(
-    terrainGeo,
-    new THREE.MeshLambertMaterial({ map: hillDiff, vertexColors: true, color: 0xffffff })
-  );
+  const terrainMat = isLowGfx
+    ? new THREE.MeshLambertMaterial({ map: hillDiff, vertexColors: true, color: 0xffffff })
+    : new THREE.MeshStandardMaterial({
+        map: hillDiff,
+        normalMap: hillNor,
+        normalScale: new THREE.Vector2(1.15, 1.15),
+        roughnessMap: hillRough,
+        roughness: 0.94,
+        metalness: 0.02,
+        vertexColors: true,
+        color: 0xffffff,
+      });
+  const terrain = new THREE.Mesh(terrainGeo, terrainMat);
   terrain.receiveShadow = !isLowGfx;
   terrain.name = 'terrain';
   trackGroup.add(terrain);
@@ -323,21 +359,22 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
     return mesh;
   }
 
-  // --- 3. Photo-Textured Asphalt (with wet sky reflection in Rain!) ---
+  // --- 3. Full PBR Asphalt (Poly Haven asphalt_02 diff + nor + rough; wet HDRI mirror sheen in Rain!) ---
   const halfW = TRACK_WIDTH * 0.5;
   const isWet = weatherDef.isWet;
-  const roadMat = isWet
-    ? new THREE.MeshPhongMaterial({
+  const roadMat = isLowGfx
+    ? new THREE.MeshLambertMaterial({ map: asphaltDiff, color: isWet ? 0xaab4c0 : 0xffffff })
+    : new THREE.MeshStandardMaterial({
         map: asphaltDiff,
-        color: 0xc2ccd8,
-        specular: 0xd0e0f0,
-        shininess: isLowGfx ? 48 : 82,
-      })
-    : new THREE.MeshLambertMaterial({
-        map: asphaltDiff,
-        color: 0xffffff,
+        normalMap: asphaltNor,
+        normalScale: new THREE.Vector2(isWet ? 0.35 : 0.85, isWet ? 0.35 : 0.85),
+        roughnessMap: isWet ? null : asphaltRough,
+        roughness: isWet ? 0.16 : 0.88,
+        metalness: isWet ? 0.35 : 0.04,
+        envMapIntensity: isWet ? 1.55 : 0.65,
+        color: isWet ? 0x9aa4b2 : 0xd8d6d0,
       });
-  trackGroup.add(buildRibbon(halfW, -halfW, 0.0, 2.2, 6.2, roadMat, 'track_asphalt', false));
+  trackGroup.add(buildRibbon(halfW, -halfW, 0.0, 2.2, 6.2, roadMat, 'track_asphalt', true));
 
   // Rubbered racing groove ribbon
   const grooveCanvas = document.createElement('canvas');
@@ -360,12 +397,32 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
     buildRibbon((s) => s.racingOffset + 2.4, (s) => s.racingOffset - 2.4, 0.012, 1, 20, grooveMat, 'racing_groove', false)
   );
 
-  // --- 4. Photo-Textured Grass Verges + Gravel Traps in Hairpins ---
-  const grassVergeMat = new THREE.MeshLambertMaterial({ map: grassDiff, color: 0xffffff });
-  trackGroup.add(buildRibbon(halfW + KERB_WIDTH + RUNOFF_WIDTH + 4.5, halfW + 0.08, -0.025, 2.4, 6.0, grassVergeMat, 'verge_left'));
-  trackGroup.add(buildRibbon(-(halfW + 0.08), -(halfW + KERB_WIDTH + RUNOFF_WIDTH + 4.5), -0.025, 2.4, 6.0, grassVergeMat, 'verge_right'));
+  // --- 4. Full PBR Grass Verges + Gravel Traps in Hairpins ---
+  const grassVergeMat = isLowGfx
+    ? new THREE.MeshLambertMaterial({ map: grassDiff, color: 0xffffff })
+    : new THREE.MeshStandardMaterial({
+        map: grassDiff,
+        normalMap: grassNor,
+        normalScale: new THREE.Vector2(0.85, 0.85),
+        roughnessMap: grassRough,
+        roughness: 0.94,
+        metalness: 0.02,
+        color: isSoleil ? 0xcab08a : 0xffffff,
+      });
+  trackGroup.add(buildRibbon(halfW + KERB_WIDTH + RUNOFF_WIDTH + 4.5, halfW + 0.08, -0.025, 2.4, 6.0, grassVergeMat, 'verge_left', true));
+  trackGroup.add(buildRibbon(-(halfW + 0.08), -(halfW + KERB_WIDTH + RUNOFF_WIDTH + 4.5), -0.025, 2.4, 6.0, grassVergeMat, 'verge_right', true));
 
-  const gravelMat = new THREE.MeshLambertMaterial({ map: gravelDiff, color: 0xebe6d6 });
+  const gravelMat = isLowGfx
+    ? new THREE.MeshLambertMaterial({ map: gravelDiff, color: 0xebe6d6 })
+    : new THREE.MeshStandardMaterial({
+        map: gravelDiff,
+        normalMap: gravelNor,
+        normalScale: new THREE.Vector2(1.0, 1.0),
+        roughnessMap: gravelRough,
+        roughness: 0.95,
+        metalness: 0.02,
+        color: 0xe6decb,
+      });
   {
     const gPos = [], gNor = [], gUv = [], gIdx = [];
     for (let i = 0; i < NUM_SAMPLES; i++) {
@@ -399,12 +456,21 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
   }
 
   // White Track Edge Lines
-  const lineMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc, polygonOffset: true, polygonOffsetFactor: -1 });
+  const lineMat = new THREE.MeshBasicMaterial({ color: 0xf4f4f0, polygonOffset: true, polygonOffsetFactor: -1 });
   trackGroup.add(buildRibbon(halfW - 0.16, halfW - 0.42, 0.016, 1, 10, lineMat, 'edge_line_left', false));
   trackGroup.add(buildRibbon(-(halfW - 0.42), -(halfW - 0.16), 0.016, 1, 10, lineMat, 'edge_line_right', false));
 
-  // --- 5. Photo-Textured Red & White FIA Kerbs ---
-  const kerbMat = new THREE.MeshLambertMaterial({ map: kerbTex });
+  // --- 5. Full PBR Red & White FIA Kerbs ---
+  const kerbMat = isLowGfx
+    ? new THREE.MeshLambertMaterial({ map: kerbTex })
+    : new THREE.MeshStandardMaterial({
+        map: kerbTex,
+        normalMap: kerbNor,
+        normalScale: new THREE.Vector2(0.75, 0.75),
+        roughnessMap: kerbRough,
+        roughness: 0.78,
+        metalness: 0.05,
+      });
   {
     const positions = [], normals = [], uvs = [], indices = [];
     let vBase = 0;
@@ -471,9 +537,20 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
   gridInst.instanceMatrix.needsUpdate = true;
   trackGroup.add(gridInst);
 
-  // --- 7. Photo-Textured Armco Barriers + Horizontal Tension-Cable Catch Fence ---
+  // --- 7. Full PBR Corrugated Steel Armco Barriers + Tension-Cable Catch Fence ---
   const barrierOffset = halfW + KERB_WIDTH + RUNOFF_WIDTH + 0.5;
-  const barrierMat = new THREE.MeshLambertMaterial({ map: barrierTex, side: THREE.DoubleSide });
+  const barrierMat = isLowGfx
+    ? new THREE.MeshLambertMaterial({ map: metalDiff, side: THREE.DoubleSide })
+    : new THREE.MeshStandardMaterial({
+        map: metalDiff,
+        normalMap: metalNor,
+        normalScale: new THREE.Vector2(0.8, 0.8),
+        roughnessMap: metalRough,
+        roughness: 0.48,
+        metalness: 0.72,
+        envMapIntensity: 0.95,
+        side: THREE.DoubleSide,
+      });
   const fenceTex = isLowGfx ? null : buildCatchFenceTexture();
   const fenceMat = fenceTex
     ? new THREE.MeshBasicMaterial({ map: fenceTex, alphaTest: 0.42, side: THREE.DoubleSide })
@@ -590,11 +667,36 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
   banner.position.set(0, 8.1, -0.63); banner.rotation.y = Math.PI; gantry.add(banner);
   trackGroup.add(gantry);
 
-  // --- 9. Grandstand with Photo-Textured Crowd & Pit Building ---
+  // --- 9. Grandstand with Photo-Textured Crowd & PBR Concrete Pit Building ---
   const standGroup = new THREE.Group();
-  const concreteMat = new THREE.MeshLambertMaterial({ color: 0xd9dee5 });
-  const roofMat = new THREE.MeshLambertMaterial({ color: 0xf1f5f9 });
-  const glassMat = new THREE.MeshBasicMaterial({ map: buildHospitalityGlassTexture() });
+  const concreteMat = isLowGfx
+    ? new THREE.MeshLambertMaterial({ map: concDiff, color: 0xe6e6e0 })
+    : new THREE.MeshStandardMaterial({
+        map: concDiff,
+        normalMap: concNor,
+        normalScale: new THREE.Vector2(0.7, 0.7),
+        roughnessMap: concRough,
+        roughness: 0.88,
+        metalness: 0.04,
+      });
+  const roofMat = isLowGfx
+    ? new THREE.MeshLambertMaterial({ map: metalDiff, color: 0xf1f5f9 })
+    : new THREE.MeshStandardMaterial({
+        map: metalDiff,
+        normalMap: metalNor,
+        roughnessMap: metalRough,
+        roughness: 0.42,
+        metalness: 0.58,
+        color: 0xe6ecf2,
+      });
+  const glassMat = isLowGfx
+    ? new THREE.MeshBasicMaterial({ map: buildHospitalityGlassTexture() })
+    : new THREE.MeshStandardMaterial({
+        map: buildHospitalityGlassTexture(),
+        roughness: 0.08,
+        metalness: 0.85,
+        envMapIntensity: 1.35,
+      });
   const standX = 34.0;
 
   const baseBlock = new THREE.Mesh(new THREE.BoxGeometry(12, 3.6, 128), concreteMat);
@@ -614,7 +716,12 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
   trackGroup.add(standGroup);
 
   const pitBuilding = new THREE.Group();
-  const pitBody = new THREE.Mesh(new THREE.BoxGeometry(10, 5.2, 92), new THREE.MeshLambertMaterial({ map: pitTex }));
+  const pitBody = new THREE.Mesh(
+    new THREE.BoxGeometry(10, 5.2, 92),
+    isLowGfx
+      ? new THREE.MeshLambertMaterial({ map: pitTex })
+      : new THREE.MeshStandardMaterial({ map: pitTex, roughnessMap: concRough, roughness: 0.78, metalness: 0.08 })
+  );
   pitBody.position.set(-28.5, 2.6, -34); pitBuilding.add(pitBody);
   const pitRoof = new THREE.Mesh(new THREE.BoxGeometry(11.5, 0.5, 94), roofMat);
   pitRoof.position.set(-28.1, 5.45, -34); pitBuilding.add(pitRoof);
@@ -651,7 +758,7 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
     trackGroup.add(inst);
   });
 
-  // Exact bilinear height lookup matching the rendered terrain mesh triangles so ZERO trees float!
+  // Exact bilinear height lookup matching the rendered terrain mesh triangles so ZERO trees/bushes float!
   const gridStride = terrainSegs + 1;
   const cellSize = terrainSize / terrainSegs;
   function sampleRenderedTerrainY(wx, wz) {
@@ -667,43 +774,45 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
     const y11 = tPos.getY((iz + 1) * gridStride + ix + 1);
     const y0 = y00 * (1 - fx) + y10 * fx;
     const y1 = y01 * (1 - fx) + y11 * fx;
-    // Conservative min slightly on steep slopes so trunk roots stay buried
     return Math.min(y0 * (1 - fz) + y1 * fz, Math.min(y00, y10, y01, y11) * 0.35 + (y0 * (1 - fz) + y1 * fz) * 0.65);
+  }
+
+  function buildCrossCardGeo(w, h, yShift) {
+    const p1 = new THREE.PlaneGeometry(w, h); p1.translate(0, yShift, 0);
+    const p2 = p1.clone(); p2.rotateY(Math.PI / 2);
+    const g = new THREE.BufferGeometry();
+    const pos = new Float32Array(8 * 3), uv = new Float32Array(8 * 2), nor = new Float32Array(8 * 3), idx = [];
+    [p1, p2].forEach((pg, gi) => {
+      pos.set(pg.attributes.position.array, gi * 12);
+      uv.set(pg.attributes.uv.array, gi * 8);
+      nor.set(pg.attributes.normal.array, gi * 12);
+      const b = gi * 4;
+      idx.push(b, b + 1, b + 2, b + 2, b + 1, b + 3);
+    });
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+    g.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
+    g.setIndex(idx);
+    return g;
   }
 
   // --- 11. Photo-Textured Natural Trees (1 InstancedMesh draw call, strictly >= 25m off road!) ---
   const rand = mulberry32(trackDef.id === 'verde' ? 2222 : trackDef.id === 'silvercrest' ? 3333 : 1337);
   const treeCoords = [];
-  const maxTrees = isLowGfx ? 55 : 105;
-  for (let attempt = 0; attempt < 2600 && treeCoords.length < maxTrees; attempt++) {
-    const wx = -640 + rand() * 860;
-    const wz = -480 + rand() * 1060;
+  const maxTrees = isLowGfx ? 65 : 160;
+  for (let attempt = 0; attempt < 3800 && treeCoords.length < maxTrees; attempt++) {
+    const wx = -660 + rand() * 900;
+    const wz = -500 + rand() * 1100;
     const dist = distanceToCenterline(wx, wz);
-    if (dist < 25 || dist > 235) continue;
+    if (dist < 25 || dist > 265) continue;
     if (wx > 14 && wx < 58 && wz > -108 && wz < 58) continue;
     if (wx < -14 && wx > -48 && wz > -88 && wz < 34) continue;
     const wy = sampleRenderedTerrainY(wx, wz) - 0.9;
-    treeCoords.push({ x: wx, y: wy, z: wz, s: (0.78 + rand() * 0.85) * trackDef.treeScale });
+    treeCoords.push({ x: wx, y: wy, z: wz, s: (0.78 + rand() * 0.95) * trackDef.treeScale });
   }
   if (treeCoords.length > 0) {
-    const p1 = new THREE.PlaneGeometry(9.2, 10.6); p1.translate(0, 4.9, 0);
-    const p2 = p1.clone(); p2.rotateY(Math.PI / 2);
-    const canopyGeo = new THREE.BufferGeometry();
-    const pos = new Float32Array(8 * 3), uv = new Float32Array(8 * 2), nor = new Float32Array(8 * 3), idx = [];
-    [p1, p2].forEach((g, gi) => {
-      pos.set(g.attributes.position.array, gi * 12);
-      uv.set(g.attributes.uv.array, gi * 8);
-      nor.set(g.attributes.normal.array, gi * 12);
-      const b = gi * 4;
-      idx.push(b, b + 1, b + 2, b + 2, b + 1, b + 3);
-    });
-    canopyGeo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
-    canopyGeo.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
-    canopyGeo.setAttribute('normal', new THREE.BufferAttribute(nor, 3));
-    canopyGeo.setIndex(idx);
-    // Lit MeshLambertMaterial blends trees naturally into hillside sun/shade (zero glowing floating look!)
     const trees = new THREE.InstancedMesh(
-      canopyGeo,
+      buildCrossCardGeo(9.6, 11.2, 5.1),
       new THREE.MeshLambertMaterial({ map: treeTex, alphaTest: 0.30, side: THREE.DoubleSide }),
       treeCoords.length
     );
@@ -715,7 +824,7 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
       dummy.rotation.y = (i * 2.3) % (Math.PI * 2);
       dummy.updateMatrix();
       trees.setMatrixAt(i, dummy.matrix);
-      const v = 0.72 + rand() * 0.24;
+      const v = 0.72 + rand() * 0.28;
       tint.setRGB(v * 0.94, v, v * 0.88);
       trees.setColorAt(i, tint);
     });
@@ -723,6 +832,43 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
     if (trees.instanceColor) trees.instanceColor.needsUpdate = true;
     trees.name = 'distant_trees_crowns';
     trackGroup.add(trees);
+  }
+
+  // --- 12. Roadside & Hillside Sage/Olive Bushes (1 InstancedMesh draw call!) ---
+  const bushCoords = [];
+  const maxBushes = isLowGfx ? 80 : 220;
+  for (let attempt = 0; attempt < 4200 && bushCoords.length < maxBushes; attempt++) {
+    const wx = -620 + rand() * 820;
+    const wz = -460 + rand() * 1020;
+    const dist = distanceToCenterline(wx, wz);
+    if (dist < 19.5 || dist > 170) continue;
+    if (wx > 14 && wx < 58 && wz > -108 && wz < 58) continue;
+    if (wx < -14 && wx > -48 && wz > -88 && wz < 34) continue;
+    const wy = sampleRenderedTerrainY(wx, wz) - 0.35;
+    bushCoords.push({ x: wx, y: wy, z: wz, s: 0.75 + rand() * 1.15 });
+  }
+  if (bushCoords.length > 0) {
+    const bushes = new THREE.InstancedMesh(
+      buildCrossCardGeo(3.6, 1.9, 0.8),
+      new THREE.MeshLambertMaterial({ map: bushTex, alphaTest: 0.28, side: THREE.DoubleSide }),
+      bushCoords.length
+    );
+    const dummy = new THREE.Object3D();
+    const tint = new THREE.Color();
+    bushCoords.forEach((bc, i) => {
+      dummy.position.set(bc.x, bc.y, bc.z);
+      dummy.scale.set(bc.s, bc.s, bc.s);
+      dummy.rotation.y = (i * 1.7) % (Math.PI * 2);
+      dummy.updateMatrix();
+      bushes.setMatrixAt(i, dummy.matrix);
+      const v = 0.70 + rand() * 0.30;
+      tint.setRGB(v * 0.96, v, v * 0.86);
+      bushes.setColorAt(i, tint);
+    });
+    bushes.instanceMatrix.needsUpdate = true;
+    if (bushes.instanceColor) bushes.instanceColor.needsUpdate = true;
+    bushes.name = 'roadside_bushes';
+    trackGroup.add(bushes);
   }
 
   scene.add(trackGroup);

@@ -427,18 +427,37 @@ export async function createF1CarRig(driverCfg, url, isLowGfx = false) {
   bodyTilt.position.y = GROUND_OFFSET_Y;
   root.add(bodyTilt);
 
+  const tyreNorTex = new THREE.TextureLoader().load('/textures/pbr/tyre_nor.jpg');
+  tyreNorTex.wrapS = tyreNorTex.wrapT = THREE.RepeatWrapping;
+  tyreNorTex.repeat.set(3, 1);
+
   const matCache = new Map();
   const sharedLambert = {
-    accent: new THREE.MeshLambertMaterial({ color: driverCfg.accent }),
-    carbon: new THREE.MeshLambertMaterial({ color: 0x1a1f27 }),
-    detail: new THREE.MeshLambertMaterial({ color: 0x353d49 }),
-    mirror: new THREE.MeshLambertMaterial({ color: 0x486078 }),
+    accent: isLowGfx
+      ? new THREE.MeshLambertMaterial({ color: driverCfg.accent })
+      : new THREE.MeshPhysicalMaterial({ color: driverCfg.accent, roughness: 0.24, metalness: 0.25, clearcoat: 0.85, clearcoatRoughness: 0.12 }),
+    carbon: isLowGfx
+      ? new THREE.MeshLambertMaterial({ color: 0x1a1f27 })
+      : new THREE.MeshStandardMaterial({ color: 0x1d222b, roughness: 0.52, metalness: 0.35, envMapIntensity: 0.9 }),
+    detail: isLowGfx
+      ? new THREE.MeshLambertMaterial({ color: 0x353d49 })
+      : new THREE.MeshStandardMaterial({ color: 0x3a4350, roughness: 0.42, metalness: 0.55, envMapIntensity: 1.0 }),
+    mirror: isLowGfx
+      ? new THREE.MeshLambertMaterial({ color: 0x486078 })
+      : new THREE.MeshPhysicalMaterial({ color: 0x18222e, roughness: 0.04, metalness: 0.92, clearcoat: 1.0, envMapIntensity: 1.5 }),
     hub: isLowGfx
       ? new THREE.MeshLambertMaterial({ color: 0x3a4352 })
-      : new THREE.MeshPhongMaterial({ color: 0x3d4756, specular: 0x90a0b5, shininess: 55 }),
+      : new THREE.MeshStandardMaterial({ color: 0x5c6778, metalness: 0.85, roughness: 0.24, envMapIntensity: 1.35 }),
     paint: isLowGfx
       ? new THREE.MeshPhongMaterial({ color: 0x1a1f28, specular: 0x5c6b7e, shininess: 65 })
-      : new THREE.MeshPhongMaterial({ color: 0x181d26, emissive: 0x090b10, specular: 0x8294ac, shininess: 92 }),
+      : new THREE.MeshPhysicalMaterial({
+          color: 0x222730,
+          metalness: 0.42,
+          roughness: 0.22,
+          clearcoat: 1.0,
+          clearcoatRoughness: 0.08,
+          envMapIntensity: 1.55,
+        }),
   };
 
   function customizeMaterial(orig) {
@@ -451,33 +470,43 @@ export async function createF1CarRig(driverCfg, url, isLowGfx = false) {
     else if (/^redbull_detail/.test(name)) m = sharedLambert.detail;
     else if (/^redbull_wheel_hub/.test(name)) m = sharedLambert.hub;
     else if (/^sidewall/.test(name)) {
-      m = orig.clone();
-      m.normalMap = null;
-      m.roughnessMap = null;
-      if (m.isMeshStandardMaterial) {
-        m = new THREE.MeshLambertMaterial({ color: m.color, map: m.map });
+      if (isLowGfx) {
+        m = new THREE.MeshLambertMaterial({ color: orig.color, map: orig.map });
+      } else {
+        m = new THREE.MeshStandardMaterial({
+          color: 0xffffff,
+          map: orig.map,
+          normalMap: tyreNorTex,
+          normalScale: new THREE.Vector2(0.45, 0.45),
+          roughness: 0.82,
+          metalness: 0.06,
+          envMapIntensity: 0.75,
+        });
       }
     } else if (/^redbull_mirror/.test(name)) m = sharedLambert.mirror;
     else if (/^gp21_LCD/.test(name)) {
       m = new THREE.MeshBasicMaterial({ map: orig.map || null, color: orig.map ? 0xffffff : 0x1e293b });
     } else {
-      m = orig.isMeshStandardMaterial
+      m = isLowGfx
         ? new THREE.MeshLambertMaterial({ color: orig.color, map: orig.map })
         : orig.clone();
     }
-    if (m.normalMap) m.normalMap = null;
-    if (m.roughnessMap) m.roughnessMap = null;
     m.needsUpdate = true;
     matCache.set(orig.uuid, m);
     return m;
   }
 
   for (const part of mergeSameMatMeshes(template.bodyMeshes, customizeMaterial)) {
-    bodyTilt.add(new THREE.Mesh(part.geom, part.mat));
+    const mesh = new THREE.Mesh(part.geom, part.mat);
+    mesh.castShadow = !isLowGfx;
+    mesh.receiveShadow = false;
+    bodyTilt.add(mesh);
   }
 
   // SEPARATED MATTE DARK CARBON HALO (merged into 1 mesh, ZERO silver/chrome glare!)
-  const haloMatteBlack = new THREE.MeshLambertMaterial({ color: 0x161a22 });
+  const haloMatteBlack = isLowGfx
+    ? new THREE.MeshLambertMaterial({ color: 0x161a22 })
+    : new THREE.MeshStandardMaterial({ color: 0x14181f, roughness: 0.62, metalness: 0.25, envMapIntensity: 0.65 });
   if (template.haloGeoms.length > 0) {
     const haloParts = template.haloGeoms.map((g) => ({ geom: g, mat: haloMatteBlack }));
     for (const mp of mergeSameMatMeshes(haloParts, () => haloMatteBlack)) {
@@ -648,16 +677,29 @@ export async function createF1CarRig(driverCfg, url, isLowGfx = false) {
 
 // INSTANCED AI F1 FLEET — Renders ALL 11 AI cars (4,798 tris each, turning front wheels, spinning wheels, shadow blobs!)
 // in ONLY 5 DRAW CALLS TOTAL (down from ~88 draw calls!!)!
-export async function createInstancedAIFleet(aiConfigs) {
+export async function createInstancedAIFleet(aiConfigs, isLowGfx = false) {
   const g = await loadAITemplate();
   const count = aiConfigs.length;
   const group = new THREE.Group();
   group.name = 'ai_fleet_instanced';
 
-  const paintInst = new THREE.InstancedMesh(g.paint, new THREE.MeshLambertMaterial({ color: 0xffffff }), count);
-  const darkInst = new THREE.InstancedMesh(g.dark, new THREE.MeshLambertMaterial({ color: 0x1a1e26 }), count);
-  const accentInst = g.accent ? new THREE.InstancedMesh(g.accent, new THREE.MeshLambertMaterial({ color: 0xffffff }), count) : null;
-  const wheelInst = new THREE.InstancedMesh(g.wheel_fl, new THREE.MeshLambertMaterial({ color: 0x20252d }), count * 4);
+  const paintMat = isLowGfx
+    ? new THREE.MeshLambertMaterial({ color: 0xffffff })
+    : new THREE.MeshPhysicalMaterial({ color: 0xffffff, roughness: 0.22, metalness: 0.45, clearcoat: 0.85, clearcoatRoughness: 0.1, envMapIntensity: 1.2 });
+  const darkMat = isLowGfx
+    ? new THREE.MeshLambertMaterial({ color: 0x1a1e26 })
+    : new THREE.MeshStandardMaterial({ color: 0x1a1e26, roughness: 0.55, metalness: 0.3 });
+  const accentMat = isLowGfx
+    ? new THREE.MeshLambertMaterial({ color: 0xffffff })
+    : new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.28, metalness: 0.35, envMapIntensity: 1.0 });
+  const wheelMat = isLowGfx
+    ? new THREE.MeshLambertMaterial({ color: 0x20252d })
+    : new THREE.MeshStandardMaterial({ color: 0x1d2129, roughness: 0.82, metalness: 0.08 });
+
+  const paintInst = new THREE.InstancedMesh(g.paint, paintMat, count);
+  const darkInst = new THREE.InstancedMesh(g.dark, darkMat, count);
+  const accentInst = g.accent ? new THREE.InstancedMesh(g.accent, accentMat, count) : null;
+  const wheelInst = new THREE.InstancedMesh(g.wheel_fl, wheelMat, count * 4);
   const shadowInst = new THREE.InstancedMesh(getSharedShadowBlob().geo, getSharedShadowBlobMat(), count);
 
   const colorTmp = new THREE.Color();

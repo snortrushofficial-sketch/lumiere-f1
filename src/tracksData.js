@@ -1,7 +1,7 @@
 // All 24 Formula 1 Grand Prix circuits — silhouettes traced from the 2027 F1 Race Calendar posters!
+// Each track carries its own UNIQUE visual theme (colours, kerbs, barriers, runoff, roof, default weather, landmark).
 // Convention: Start/finish straight runs along +Z through (0, 0, 0) from z <= -120 to z >= +110
-// so all 12 staggered grid slots (z = -10..-98) sit straight on the main straight on EVERY track!
-// Scaled cleanly to ~1.8–2.8 km for thrilling ~35–58 s mobile laps while preserving authentic corner flow.
+// so all 12 staggered grid slots (z = -10..-98) sit straight on the main straight on EVERY track.
 
 export const TRACKS = [
   {
@@ -11,7 +11,8 @@ export const TRACKS = [
     lengthLabel: '5.41 km', elevLabel: '18 m', cornersLabel: '15',
     grassTex: '/textures/sand_desert.jpg', treeTex: '/textures/pbr/tree_palm.png', treeScale: 1.05,
     hillPalette: { lush: 0xc9a875, meadow: 0xd9bb8a, moss: 0xa68557, rock: 0x8f6b43 },
-    bannerColor: '#7f1d1d', bannerAccent: '#f8fafc',
+    bannerColor: '#8c0f20', bannerAccent: '#f5d08a',
+    theme: { barrier: 0xd6c7b2, roof: 0x7a1220, pit: 0xfff5eb, verge: 0xd8b27c, asphalt: 0xc8c0b4, kerbTint: 0xffffff, stand: 0xc4a482 },
     controlPoints: [
       [0,0,0],[0,0,155],[-48,2,192],[-108,3,130],[-145,6,65],[-215,9,25],
       [-232,10,-48],[-175,6,-68],[-132,3,-15],[-92,4,-92],[-158,7,-145],
@@ -24,8 +25,9 @@ export const TRACKS = [
     biome: 'street_night', defaultWeather: 'night', kerbStyle: 'red_white',
     lengthLabel: '6.17 km', elevLabel: '6 m', cornersLabel: '27',
     grassTex: '/textures/sand_desert.jpg', treeTex: '/textures/pbr/tree_palm.png', treeScale: 0.95,
-    hillPalette: { lush: 0x3b4958, meadow: 0x4c5a68, moss: 0x2a3644, rock: 0x5c6874 },
-    bannerColor: '#065f46', bannerAccent: '#f8fafc',
+    hillPalette: { lush: 0x1c3a32, meadow: 0x264d42, moss: 0x132822, rock: 0x4b635b },
+    bannerColor: '#006c35', bannerAccent: '#86efac',
+    theme: { barrier: 0x10b981, roof: 0x064e3b, pit: 0xecfdf5, verge: 0x334155, asphalt: 0xaab4be, kerbTint: 0xc6ffdd, stand: 0x0f766e },
     controlPoints: [
       [0,0,0],[0,0,165],[-28,0,225],[-62,0,265],[-52,0,340],[-88,0,388],
       [-125,0,335],[-132,0,248],[-168,0,175],[-158,0,85],[-188,0,-20],
@@ -39,7 +41,9 @@ export const TRACKS = [
     lengthLabel: '5.28 km', elevLabel: '5 m', cornersLabel: '14',
     grassTex: '/textures/grass_rich.jpg', treeTex: '/textures/tree_oak.png', treeScale: 1.0,
     hillPalette: { lush: 0x4e7c44, meadow: 0x709958, moss: 0x3a6134, rock: 0x8b9296 },
-    bannerColor: '#0f2c59', bannerAccent: '#e4002b',
+    bannerColor: '#012169', bannerAccent: '#facc15',
+    hasLake: true,
+    theme: { barrier: 0x0f4c81, roof: 0x1e3a8a, pit: 0xf1f5f9, verge: 0x5ea352, asphalt: 0xd0d4d8, kerbTint: 0xfff5d6, stand: 0x1d4ed8 },
     controlPoints: [
       [0,0,0],[0,0,145],[-48,0,188],[-118,0,175],[-175,1,132],[-240,1,148],
       [-288,1,90],[-258,0,12],[-212,0,-52],[-250,0,-140],[-210,0,-225],
@@ -53,8 +57,9 @@ export const TRACKS = [
     lengthLabel: '5.81 km', elevLabel: '22 m', cornersLabel: '18',
     grassTex: '/textures/pbr/grass_diff.jpg', treeTex: '/textures/pbr/tree_pine.png', treeScale: 1.05,
     hillPalette: { lush: 0x4a6e3e, meadow: 0x6a8e56, moss: 0x36522e, rock: 0x7d847c },
-    bannerColor: '#7f1d1d', bannerAccent: '#f8fafc',
-    hasBridge: true,
+    bannerColor: '#bc002d', bannerAccent: '#f8fafc',
+    hasBridge: true, hasFerrisWheel: true,
+    theme: { barrier: 0xf1f5f9, roof: 0x991b1b, pit: 0xf8fafc, verge: 0x5e8f4b, asphalt: 0xc2c6ca, kerbTint: 0xffecec, stand: 0xdc2626 },
     controlPoints: [
       [0,0,0],[0,0,145],[-42,1,200],[-105,2,172],[-88,3,112],[-148,1.5,92],
       [-138,0.5,22],[-198,1.5,0],[-252,2.5,-55],[-215,1,-128],[-148,2,-100],
@@ -69,7 +74,8 @@ export const TRACKS = [
     lengthLabel: '5.45 km', elevLabel: '8 m', cornersLabel: '16',
     grassTex: '/textures/grass_rich.jpg', treeTex: '/textures/tree_oak.png', treeScale: 0.95,
     hillPalette: { lush: 0x5c7c48, meadow: 0x7f9662, moss: 0x476138, rock: 0x8e928f },
-    bannerColor: '#991b1b', bannerAccent: '#facc15',
+    bannerColor: '#b91c1c', bannerAccent: '#facc15',
+    theme: { barrier: 0xc2272d, roof: 0xf5f5f4, pit: 0xfef2f2, verge: 0x739c58, asphalt: 0xc6cacf, kerbTint: 0xfff8dc, stand: 0x991b1b },
     controlPoints: [
       [0,0,0],[0,0,140],[-44,1,192],[-108,2,165],[-78,2,102],[-142,3,68],
       [-210,3,98],[-260,2,42],[-222,1,-22],[-148,0,-10],[-175,0,-102],
@@ -79,11 +85,12 @@ export const TRACKS = [
   {
     id: 'miami', name: 'Miami Grand Prix', shortName: 'Miami', city: 'Miami Gardens', country: 'USA',
     flag: { type: 'stripes', colors: ['#b22234', '#ffffff', '#3c3b6e'] },
-    biome: 'street_night', defaultWeather: 'sunset', kerbStyle: 'red_white',
+    biome: 'street_night', defaultWeather: 'sunny', kerbStyle: 'red_white',
     lengthLabel: '5.41 km', elevLabel: '4 m', cornersLabel: '19',
     grassTex: '/textures/grass_coastal.jpg', treeTex: '/textures/pbr/tree_palm.png', treeScale: 1.05,
-    hillPalette: { lush: 0x4b7d6e, meadow: 0x67a08d, moss: 0x3b6356, rock: 0xc2b8a3 },
-    bannerColor: '#0e7490', bannerAccent: '#f472b6',
+    hillPalette: { lush: 0x3b9c96, meadow: 0x58bdb5, moss: 0x267570, rock: 0xe6d6c8 },
+    bannerColor: '#00a8b5', bannerAccent: '#ff5ca8',
+    theme: { barrier: 0x06b6d4, roof: 0xffffff, pit: 0xfdf2f8, verge: 0x38bdf8, asphalt: 0xcad3dc, kerbTint: 0xffb3d9, stand: 0xec4899 },
     controlPoints: [
       [0,0,0],[0,0,148],[-48,0,192],[-122,0,170],[-185,0,198],[-242,0,140],
       [-208,0,68],[-248,0,-8],[-212,0,-115],[-148,0,-168],[-88,0,-138],
@@ -97,7 +104,9 @@ export const TRACKS = [
     lengthLabel: '4.36 km', elevLabel: '4 m', cornersLabel: '14',
     grassTex: '/textures/grass_rich.jpg', treeTex: '/textures/tree_oak.png', treeScale: 1.02,
     hillPalette: { lush: 0x4b7843, meadow: 0x6f9658, moss: 0x375d32, rock: 0x878d92 },
-    bannerColor: '#b91c1c', bannerAccent: '#f8fafc',
+    bannerColor: '#d91c24', bannerAccent: '#f8fafc',
+    hasLake: true,
+    theme: { barrier: 0xef4444, roof: 0xf8fafc, pit: 0xffffff, verge: 0x558a4a, asphalt: 0xc5cbd1, kerbTint: 0xffffff, stand: 0xb91c1c },
     controlPoints: [
       [0,0,0],[0,0,130],[-42,0,176],[-92,0,135],[-132,0,152],[-198,0,115],
       [-245,0,42],[-295,0,-12],[-275,0,-88],[-202,0,-128],[-122,0,-170],
@@ -111,8 +120,9 @@ export const TRACKS = [
     lengthLabel: '3.34 km', elevLabel: '38 m', cornersLabel: '19',
     grassTex: '/textures/grass_coastal.jpg', treeTex: '/textures/pbr/tree_palm.png', treeScale: 0.92,
     hillPalette: { lush: 0x5c7c52, meadow: 0x8a9276, moss: 0x486240, rock: 0xb7ab98 },
-    bannerColor: '#991b1b', bannerAccent: '#f8fafc',
+    bannerColor: '#ce1126', bannerAccent: '#ffffff',
     hasTunnel: true,
+    theme: { barrier: 0xdc2626, roof: 0xfef2f2, pit: 0xfff7ed, verge: 0x64748b, asphalt: 0xbec4ca, kerbTint: 0xffffff, stand: 0xbe123c },
     controlPoints: [
       [0,0,0],[0,0,122],[-36,5,172],[-82,11,150],[-130,15,120],[-175,16,66],
       [-212,12,8],[-182,6,-26],[-228,3,-72],[-195,2,-136],[-128,1,-162],
@@ -125,8 +135,9 @@ export const TRACKS = [
     biome: 'rolling_hills', defaultWeather: 'sunny', kerbStyle: 'red_white',
     lengthLabel: '4.65 km', elevLabel: '28 m', cornersLabel: '15',
     grassTex: '/textures/grass_tuscan.jpg', treeTex: '/textures/tree_cypress.png', treeScale: 1.0,
-    hillPalette: { lush: 0x7c8a48, meadow: 0xaa9c62, moss: 0x5d6836, rock: 0xb29876 },
-    bannerColor: '#166534', bannerAccent: '#dc2626',
+    hillPalette: { lush: 0x9b8252, meadow: 0xc29e6c, moss: 0x725d36, rock: 0xc9a074 },
+    bannerColor: '#166534', bannerAccent: '#f97316',
+    theme: { barrier: 0x2563eb, roof: 0x1e40af, pit: 0xffedd5, verge: 0xb39a62, asphalt: 0xcac6be, kerbTint: 0xffeed6, stand: 0xea580c },
     controlPoints: [
       [0,0,0],[0,0,150],[-48,6,204],[-118,14,175],[-145,22,102],[-202,26,35],
       [-262,18,-18],[-220,8,-88],[-152,15,-118],[-128,20,-185],[-198,10,-242],
@@ -142,6 +153,7 @@ export const TRACKS = [
     hillPalette: { lush: 0x48763e, meadow: 0x6b9454, moss: 0x345b2f, rock: 0x8d9699 },
     bannerColor: '#0f2338', bannerAccent: '#c8102e',
     hasLake: true,
+    theme: { barrier: 0x1e293b, roof: 0xe2e8f0, pit: 0xeef2f6, verge: 0x5c8f4b, asphalt: 0xbec3c7, kerbTint: 0xffffff, stand: 0x0f2338 },
     controlPoints: [
       [0,0,0],[0,0,145],[-46,1,196],[-102,2,162],[-165,3,190],[-232,4,132],
       [-255,3,48],[-228,1,-38],[-268,0,-132],[-212,0,-218],[-138,1,-185],
@@ -155,7 +167,8 @@ export const TRACKS = [
     lengthLabel: '4.32 km', elevLabel: '32 m', cornersLabel: '10',
     grassTex: '/textures/grass_rich.jpg', treeTex: '/textures/pbr/tree_pine.png', treeScale: 1.08,
     hillPalette: { lush: 0x456e3a, meadow: 0x668e50, moss: 0x325229, rock: 0x8b8e8b },
-    bannerColor: '#991b1b', bannerAccent: '#f8fafc',
+    bannerColor: '#dc2626', bannerAccent: '#f8fafc',
+    theme: { barrier: 0x1d4ed8, roof: 0x1e293b, pit: 0xf1f5f9, verge: 0x589448, asphalt: 0xc2c7cc, kerbTint: 0xfff4c2, stand: 0xdc2626 },
     controlPoints: [
       [0,0,0],[0,0,152],[-48,14,225],[-125,26,248],[-198,28,175],[-245,20,82],
       [-228,12,-12],[-148,10,-48],[-138,14,-138],[-202,9,-202],[-135,3,-248],
@@ -167,9 +180,10 @@ export const TRACKS = [
     flag: { type: 'v', colors: ['#000000', '#fdda24', '#ef3340'] },
     biome: 'forest', defaultWeather: 'cloudy', kerbStyle: 'red_yellow',
     lengthLabel: '7.00 km', elevLabel: '44 m', cornersLabel: '19',
-    grassTex: '/textures/grass_rich.jpg', treeTex: '/textures/pbr/tree_pine.png', treeScale: 1.15,
-    hillPalette: { lush: 0x3b5f35, meadow: 0x547846, moss: 0x2b4726, rock: 0x777e78 },
+    grassTex: '/textures/grass_rich.jpg', treeTex: '/textures/pbr/tree_pine.png', treeScale: 1.18,
+    hillPalette: { lush: 0x2d5428, meadow: 0x466d3c, moss: 0x1f3c1c, rock: 0x6b726e },
     bannerColor: '#18181b', bannerAccent: '#facc15',
+    theme: { barrier: 0x374151, roof: 0x1f2937, pit: 0xe5e7eb, verge: 0x497d3f, asphalt: 0xb0b6bc, kerbTint: 0xffea70, stand: 0xfacc15 },
     controlPoints: [
       [0,0,0],[0,0,145],[-52,3,188],[-88,18,128],[-122,36,68],[-195,42,-15],
       [-262,34,-98],[-235,24,-182],[-165,26,-162],[-198,18,-258],[-125,12,-298],
@@ -184,6 +198,7 @@ export const TRACKS = [
     grassTex: '/textures/grass_rich.jpg', treeTex: '/textures/tree_oak.png', treeScale: 0.96,
     hillPalette: { lush: 0x5c7c44, meadow: 0x82995b, moss: 0x456032, rock: 0x999588 },
     bannerColor: '#15803d', bannerAccent: '#dc2626',
+    theme: { barrier: 0x15803d, roof: 0xdc2626, pit: 0xf8fafc, verge: 0x729e52, asphalt: 0xc5c4be, kerbTint: 0xffffff, stand: 0x15803d },
     controlPoints: [
       [0,0,0],[0,0,142],[-52,2,188],[-115,6,158],[-165,11,112],[-212,13,38],
       [-172,9,-18],[-225,6,-78],[-242,4,-152],[-172,2,-182],[-112,3,-128],
@@ -193,11 +208,12 @@ export const TRACKS = [
   {
     id: 'monza', name: 'Italian Grand Prix', shortName: 'Italy', city: 'Monza', country: 'Italy',
     flag: { type: 'v', colors: ['#009246', '#ffffff', '#ce2b37'] },
-    biome: 'old_park', defaultWeather: 'sunny', kerbStyle: 'red_yellow',
+    biome: 'old_park', defaultWeather: 'sunset', kerbStyle: 'red_yellow',
     lengthLabel: '5.79 km', elevLabel: '7 m', cornersLabel: '11',
-    grassTex: '/textures/grass_tuscan.jpg', treeTex: '/textures/tree_oak.png', treeScale: 1.15,
+    grassTex: '/textures/grass_tuscan.jpg', treeTex: '/textures/tree_oak.png', treeScale: 1.18,
     hillPalette: { lush: 0x4d733e, meadow: 0x719252, moss: 0x38572d, rock: 0x98968b },
-    bannerColor: '#15803d', bannerAccent: '#ce2b37',
+    bannerColor: '#009246', bannerAccent: '#ce2b37',
+    theme: { barrier: 0x009246, roof: 0xce2b37, pit: 0xfdf8ee, verge: 0x628c45, asphalt: 0xc4bfb6, kerbTint: 0xffe49e, stand: 0xce2b37 },
     controlPoints: [
       [0,0,0],[0,0,185],[-18,0,255],[-68,1,305],[-148,2,322],[-218,3,268],
       [-238,4,175],[-215,3,68],[-228,1,-52],[-198,0,-158],[-128,0,-212],
@@ -211,7 +227,8 @@ export const TRACKS = [
     lengthLabel: '5.47 km', elevLabel: '12 m', cornersLabel: '20',
     grassTex: '/textures/grass_tuscan.jpg', treeTex: '/textures/tree_cypress.png', treeScale: 0.96,
     hillPalette: { lush: 0x8d8852, meadow: 0xb1a16e, moss: 0x6b683e, rock: 0xb8a388 },
-    bannerColor: '#991b1b', bannerAccent: '#facc15',
+    bannerColor: '#aa151b', bannerAccent: '#f1bf00',
+    theme: { barrier: 0xf59e0b, roof: 0x991b1b, pit: 0xfffbeb, verge: 0xa68a5c, asphalt: 0xcbc7c0, kerbTint: 0xfff0b3, stand: 0xb91c1c },
     controlPoints: [
       [0,0,0],[0,0,145],[-54,2,190],[-124,5,172],[-175,8,205],[-238,10,162],
       [-262,8,72],[-212,5,10],[-242,4,-68],[-210,2,-158],[-145,1,-192],
@@ -224,12 +241,13 @@ export const TRACKS = [
     biome: 'street_night', defaultWeather: 'sunset', kerbStyle: 'red_white',
     lengthLabel: '6.00 km', elevLabel: '14 m', cornersLabel: '20',
     grassTex: '/textures/grass_tuscan.jpg', treeTex: '/textures/tree_cypress.png', treeScale: 0.88,
-    hillPalette: { lush: 0x5c646d, meadow: 0x7b828a, moss: 0x434a52, rock: 0x999287 },
-    bannerColor: '#0369a1', bannerAccent: '#ef3340',
+    hillPalette: { lush: 0x7d7262, meadow: 0x9e8f7b, moss: 0x5c5346, rock: 0xb8a68e },
+    bannerColor: '#007ea7', bannerAccent: '#ef3340',
+    theme: { barrier: 0x0ea5e9, roof: 0x0c4a6e, pit: 0xfef3c7, verge: 0x78716c, asphalt: 0xbdbcb8, kerbTint: 0xffe4b5, stand: 0x0284c7 },
     controlPoints: [
       [0,0,0],[0,0,192],[-72,0,192],[-72,1,98],[-152,2,98],[-152,8,22],
       [-228,12,22],[-255,10,-48],[-225,5,-118],[-155,2,-118],[-135,0,-182],
-      [-55,0,-182],[0,0,-142],
+      [-45,0,-182],[0,0,-138],[0,0,-80],
     ],
   },
   {
@@ -239,7 +257,8 @@ export const TRACKS = [
     lengthLabel: '5.34 km', elevLabel: '22 m', cornersLabel: '14',
     grassTex: '/textures/grass_tuscan.jpg', treeTex: '/textures/tree_cypress.png', treeScale: 0.96,
     hillPalette: { lush: 0x738547, meadow: 0x9b9f63, moss: 0x566435, rock: 0xa49986 },
-    bannerColor: '#b91c1c', bannerAccent: '#f8fafc',
+    bannerColor: '#e30a17', bannerAccent: '#f8fafc',
+    theme: { barrier: 0xe11d48, roof: 0xffffff, pit: 0xf8fafc, verge: 0x869653, asphalt: 0xc5c3be, kerbTint: 0xffffff, stand: 0xbe123c },
     controlPoints: [
       [0,0,0],[0,0,145],[-54,6,192],[-124,14,158],[-178,20,175],[-245,18,120],
       [-262,12,35],[-225,8,-38],[-158,4,-72],[-198,2,-158],[-145,1,-225],
@@ -253,8 +272,9 @@ export const TRACKS = [
     lengthLabel: '4.94 km', elevLabel: '4 m', cornersLabel: '19',
     grassTex: '/textures/grass_rich.jpg', treeTex: '/textures/pbr/tree_palm.png', treeScale: 0.95,
     hillPalette: { lush: 0x263442, meadow: 0x354656, moss: 0x1a2530, rock: 0x485868 },
-    bannerColor: '#0f172a', bannerAccent: '#a855f7',
+    bannerColor: '#3b0764', bannerAccent: '#a855f7',
     hasFerrisWheel: true,
+    theme: { barrier: 0x7e22ce, roof: 0x1e1b4b, pit: 0xede9fe, verge: 0x334155, asphalt: 0xaab0ba, kerbTint: 0xe9d5ff, stand: 0xa855f7 },
     controlPoints: [
       [0,0,0],[0,0,148],[-68,0,148],[-76,0,222],[-158,0,222],[-172,0,128],
       [-232,0,115],[-240,0,22],[-190,0,-25],[-218,0,-112],[-148,0,-148],
@@ -269,6 +289,7 @@ export const TRACKS = [
     grassTex: '/textures/grass_tuscan.jpg', treeTex: '/textures/tree_oak.png', treeScale: 0.92,
     hillPalette: { lush: 0x82864b, meadow: 0xa89b62, moss: 0x626638, rock: 0xa88f72 },
     bannerColor: '#1e3a8a', bannerAccent: '#dc2626',
+    theme: { barrier: 0x1d4ed8, roof: 0xb91c1c, pit: 0xf8fafc, verge: 0x8c8d4f, asphalt: 0xc5c3be, kerbTint: 0xdbeafe, stand: 0x1e40af },
     controlPoints: [
       [0,0,0],[0,0,152],[-48,18,205],[-102,12,145],[-158,10,162],[-212,8,102],
       [-245,6,32],[-275,2,-48],[-242,0,-145],[-165,2,-182],[-108,6,-132],
@@ -282,7 +303,8 @@ export const TRACKS = [
     lengthLabel: '4.30 km', elevLabel: '5 m', cornersLabel: '17',
     grassTex: '/textures/grass_tuscan.jpg', treeTex: '/textures/tree_oak.png', treeScale: 0.95,
     hillPalette: { lush: 0x5c7c48, meadow: 0x879964, moss: 0x456036, rock: 0x998e7c },
-    bannerColor: '#166534', bannerAccent: '#dc2626',
+    bannerColor: '#006847', bannerAccent: '#facc15',
+    theme: { barrier: 0xea580c, roof: 0x006847, pit: 0xfef9c3, verge: 0x6f9653, asphalt: 0xc4c2bd, kerbTint: 0xffe4b5, stand: 0x16a34a },
     controlPoints: [
       [0,0,0],[0,0,185],[-62,0,222],[-132,0,192],[-172,1,122],[-222,2,88],
       [-258,2,10],[-215,1,-52],[-152,0,-48],[-138,0,-132],[-88,0,-168],
@@ -296,11 +318,12 @@ export const TRACKS = [
     lengthLabel: '4.31 km', elevLabel: '24 m', cornersLabel: '15',
     grassTex: '/textures/grass_rich.jpg', treeTex: '/textures/tree_oak.png', treeScale: 1.0,
     hillPalette: { lush: 0x4d783d, meadow: 0x749952, moss: 0x395c2d, rock: 0x8e897c },
-    bannerColor: '#15803d', bannerAccent: '#facc15',
+    bannerColor: '#009c3b', bannerAccent: '#ffdf00',
+    theme: { barrier: 0x16a34a, roof: 0xeab308, pit: 0xf0fdf4, verge: 0x5c9646, asphalt: 0xc4c7cc, kerbTint: 0xfef08a, stand: 0x002776 },
     controlPoints: [
       [0,0,0],[0,0,148],[-48,4,195],[-108,10,165],[-165,16,188],[-228,20,122],
       [-248,14,32],[-212,10,-48],[-148,12,-28],[-102,16,-92],[-162,10,-158],
-      [-108,4,-218],[-38,0,-195],[0,0,-124],
+      [-108,4,-218],[-32,0,-190],[0,0,-132],[0,0,-80],
     ],
   },
   {
@@ -309,8 +332,9 @@ export const TRACKS = [
     biome: 'street_night', defaultWeather: 'night', kerbStyle: 'red_white',
     lengthLabel: '6.20 km', elevLabel: '4 m', cornersLabel: '17',
     grassTex: '/textures/sand_desert.jpg', treeTex: '/textures/pbr/tree_palm.png', treeScale: 0.96,
-    hillPalette: { lush: 0x2b3244, meadow: 0x3b445a, moss: 0x1d2230, rock: 0x525a6e },
-    bannerColor: '#7e22ce', bannerAccent: '#facc15',
+    hillPalette: { lush: 0x2b2238, meadow: 0x3b2c4e, moss: 0x1d1626, rock: 0x59426b },
+    bannerColor: '#c026d3', bannerAccent: '#22d3ee',
+    theme: { barrier: 0xe11d48, roof: 0x4c1d95, pit: 0xfae8ff, verge: 0x2e2640, asphalt: 0x9aa2b2, kerbTint: 0xf0abfc, stand: 0xec4899 },
     controlPoints: [
       [0,0,0],[0,0,152],[-58,0,192],[-138,0,192],[-148,0,115],[-228,0,98],
       [-248,0,-20],[-248,0,-165],[-198,0,-212],[-98,0,-212],[-28,0,-182],[0,0,-128],
@@ -323,7 +347,8 @@ export const TRACKS = [
     lengthLabel: '5.42 km', elevLabel: '6 m', cornersLabel: '16',
     grassTex: '/textures/sand_desert.jpg', treeTex: '/textures/pbr/tree_palm.png', treeScale: 1.0,
     hillPalette: { lush: 0xc29e6d, meadow: 0xd8b888, moss: 0x9c7b50, rock: 0x8a6946 },
-    bannerColor: '#881337', bannerAccent: '#f8fafc',
+    bannerColor: '#8a1538', bannerAccent: '#f5d08a',
+    theme: { barrier: 0x881337, roof: 0x4c0519, pit: 0xfff1f2, verge: 0xd4ae76, asphalt: 0xbcb6ad, kerbTint: 0xffe4b5, stand: 0x9f1239 },
     controlPoints: [
       [0,0,0],[0,0,168],[-52,2,218],[-122,3,195],[-165,4,132],[-125,3,68],
       [-188,4,12],[-252,3,-38],[-222,2,-112],[-148,1,-95],[-115,1,-162],
@@ -337,8 +362,9 @@ export const TRACKS = [
     lengthLabel: '5.28 km', elevLabel: '8 m', cornersLabel: '16',
     grassTex: '/textures/sand_desert.jpg', treeTex: '/textures/pbr/tree_palm.png', treeScale: 1.05,
     hillPalette: { lush: 0xc5a270, meadow: 0xdabf90, moss: 0x9e7d52, rock: 0x8d6e4c },
-    bannerColor: '#065f46', bannerAccent: '#dc2626',
+    bannerColor: '#00732f', bannerAccent: '#38bdf8',
     hasFerrisWheel: true,
+    theme: { barrier: 0x0284c7, roof: 0x0c4a6e, pit: 0xe0f2fe, verge: 0xd6b888, asphalt: 0xc4beb4, kerbTint: 0xbae6fd, stand: 0x0369a1 },
     controlPoints: [
       [0,0,0],[0,0,152],[-55,3,205],[-128,6,182],[-175,4,115],[-235,2,52],
       [-262,1,-32],[-212,0,-118],[-135,0,-142],[-108,0,-198],[-42,0,-202],

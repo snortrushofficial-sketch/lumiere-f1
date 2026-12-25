@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
-import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { CAR_SPEC, DRIVERS, LAP_OPTIONS, RACE_LAPS, TRACKS, WEATHERS, speedToGear } from './config.js';
 import { buildTrack } from './track.js';
@@ -256,21 +255,13 @@ renderPass.render = (r, wb, rb, dt, ma) => {
   lastSceneCalls = r.info.render.calls;
   lastSceneTris = r.info.render.triangles;
 };
-const bloomPass = new UnrealBloomPass(
-  new THREE.Vector2(Math.max(1, Math.floor(window.innerWidth * 0.5)), Math.max(1, Math.floor(window.innerHeight * 0.5))),
-  0.13, // subtle crisp glint on bright highlights & floodlights
-  0.30,
-  0.96
-);
 const gradePass = new ShaderPass(OutputGradeShader);
 composer.addPass(renderPass);
-composer.addPass(bloomPass);
 composer.addPass(gradePass);
 
 function syncComposerSize(w, h, dpr) {
   composer.setPixelRatio(dpr);
   composer.setSize(w, h);
-  bloomPass.resolution.set(Math.max(1, Math.floor(w * dpr * 0.5)), Math.max(1, Math.floor(h * dpr * 0.5)));
 }
 
 let showFps = (() => {
@@ -1194,6 +1185,9 @@ window.addEventListener('resize', () => {
 const chaseCamPos = new THREE.Vector3(), chaseLookAt = new THREE.Vector3();
 const desiredCamPos = new THREE.Vector3(), desiredLookAt = new THREE.Vector3();
 let camInit = false;
+let chaseYaw = 0;
+let chaseSwing = 0;
+const _camQs = { sample: null, idx: 0, y: 0, lateral: 0, absLat: 0, dist: 0, surface: 'asphalt', maxBarrierOffset: 15.85 };
 let customCamOverride = null; // used strictly for inspection/close-up screenshots
 
 function setCamFov(targetFov) {
@@ -1257,14 +1251,63 @@ function updateCamera(dt) {
     camInit = false;
     return;
   }
-  // Closer, lower, heroic chase camera so the F1 car commands the screen!
-  setCamFov(54 + Math.min(11, Math.max(0, p.speed * 0.11)));
-  desiredCamPos.set(p.x - sinY * 5.05 + shakeX * 2, p.y + 1.98 + shakeY * 1.3, p.z - cosY * 5.05);
-  desiredLookAt.set(p.x + sinY * 9.5, p.y + 0.78, p.z + cosY * 9.5);
-  if (!camInit) { chaseCamPos.copy(desiredCamPos); chaseLookAt.copy(desiredLookAt); camInit = true; }
-  else {
-    const sm = 1 - Math.exp(-11.5 * dt);
-    chaseCamPos.lerp(desiredCamPos, sm); chaseLookAt.lerp(desiredLookAt, sm);
+  // Pro racing third-person chase camera:
+  // smooth follow, slight high-speed pull-back, gentle corner swing, zero jitter, barrier/ground anti-clip!
+  const fwdSpd = Math.max(0, Math.abs(p.speed));
+  const spd01 = Math.min(1, fwdSpd / CAR_SPEC.maxSpeed);
+  const targetFov = 54 + spd01 * 12.0; // smoothly widens 54° -> 66° with speed
+  setCamFov(camera.fov + (targetFov - camera.fov) * (1 - Math.exp(-6.5 * dt)));
+
+  const camDist = 5.15 + spd01 * 1.15;    // subtle pull-back at high speed (5.15m -> 6.30m)
+  const camHeight = 2.18 + spd01 * 0.24;  // clear sightline over rear wing to road ahead (2.18m -> 2.42m)
+  const targetSwing = Math.max(-0.55, Math.min(0.55, (p.yawRate || 0) * 0.28 + p.steer * 0.16));
+  chaseSwing += (targetSwing - chaseSwing) * (1 - Math.exp(-7.5 * dt));
+
+  if (!camInit) {
+    chaseYaw = p.yaw;
+    chaseSwing = 0;
+  } else {
+    let dYaw = p.yaw - chaseYaw;
+    while (dYaw > Math.PI) dYaw -= Math.PI * 2;
+    while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+    chaseYaw += dYaw * (1 - Math.exp(-9.0 * dt));
+  }
+  const cSin = Math.sin(chaseYaw), cCos = Math.cos(chaseYaw);
+  const cLx = cCos, cLz = -cSin;
+  // Gentle swing toward outside of turn reveals the apex ahead without losing the car
+  desiredCamPos.set(
+    p.x - cSin * camDist + cLx * chaseSwing,
+    p.y + camHeight + (p.suspBounce || 0) * 0.20,
+    p.z - cCos * camDist + cLz * chaseSwing
+  );
+  // Look well ahead along the car's line so the road & upcoming landmark are NEVER hidden!
+  desiredLookAt.set(
+    p.x + sinY * (11.5 + spd01 * 3.5) - lx * chaseSwing * 0.25,
+    p.y + 1.12 - sinP * 11.5,
+    p.z + cosY * (11.5 + spd01 * 3.5) - lz * chaseSwing * 0.25
+  );
+  if (!camInit) {
+    chaseCamPos.copy(desiredCamPos);
+    chaseLookAt.copy(desiredLookAt);
+    camInit = true;
+  } else {
+    const smPos = 1 - Math.exp(-12.5 * dt);
+    const smLook = 1 - Math.exp(-15.0 * dt);
+    chaseCamPos.lerp(desiredCamPos, smPos);
+    chaseLookAt.lerp(desiredLookAt, smLook);
+  }
+  // Keep camera strictly inside barriers and above ground/kerb surface (zero wall/ground clipping!)
+  if (track) {
+    const cQs = track.querySurface(chaseCamPos.x, chaseCamPos.z, p.trackIdx, p.y, _camQs);
+    const camMaxLat = cQs.maxBarrierOffset - 0.95;
+    if (Math.abs(cQs.lateral) > camMaxLat) {
+      const side = Math.sign(cQs.lateral);
+      const excess = Math.abs(cQs.lateral) - camMaxLat;
+      chaseCamPos.x -= cQs.sample.left.x * side * excess;
+      chaseCamPos.z -= cQs.sample.left.z * side * excess;
+    }
+    const minCamY = cQs.y + 1.15;
+    if (chaseCamPos.y < minCamY) chaseCamPos.y = minCamY;
   }
   camera.position.copy(chaseCamPos);
   camera.lookAt(chaseLookAt);

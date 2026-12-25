@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { buildTrackLandmark } from './trackLandmarks.js';
 
 function mulberry32(a) {
   return function () {
@@ -367,87 +368,14 @@ export function buildBiomeAndProps({
     trackGroup.add(bInst);
   }
 
-  // Helper to place large landmarks safely off the road
-  function safePlaceOffRoad(px, pz, minDist) {
-    if (distanceToCenterline(px, pz) >= minDist) return { x: px, z: pz };
-    for (let r = minDist + 20; r < minDist + 260; r += 30) {
-      for (let a = 0; a < 8; a++) {
-        const ang = (a / 8) * Math.PI * 2;
-        const tx = px + Math.cos(ang) * r, tz = pz + Math.sin(ang) * r;
-        if (distanceToCenterline(tx, tz) >= minDist) return { x: tx, z: tz };
-      }
-    }
-    return null;
-  }
+  // --- 9. Unique Iconic 3D Hero Landmark per circuit (visible straight ahead from start grid in 2 seconds!) ---
+  buildTrackLandmark({
+    trackGroup, trackDef, samples, numSamples, cx, cz, barrierOffset,
+    distanceToCenterline, sampleRenderedTerrainY,
+  });
 
-  // --- 9. Iconic Giant Glowing Ferris Wheel (Singapore Flyer, Yas Marina, Bahrain!) ---
-  if (trackDef.hasFerrisWheel || trackDef.id === 'bahrain') {
-    const fwSpot = safePlaceOffRoad(cx - 175, cz + 210, 56);
-    if (fwSpot) {
-      const fwGroup = new THREE.Group();
-      const wheelCol = trackDef.id === 'singapore' ? 0xa855f7 : trackDef.id === 'bahrain' ? 0xef4444 : 0x38bdf8;
-      const rimMat = new THREE.MeshBasicMaterial({ color: wheelCol });
-      const rim = new THREE.Mesh(new THREE.TorusGeometry(46, 1.8, 8, 36), rimMat);
-      rim.position.y = 54;
-      const innerRim = new THREE.Mesh(new THREE.TorusGeometry(38, 0.7, 6, 32), new THREE.MeshBasicMaterial({ color: 0xe2e8f0 }));
-      innerRim.position.y = 54;
-      const leg1 = new THREE.Mesh(new THREE.BoxGeometry(2.6, 62, 2.6), trussMat);
-      leg1.position.set(-14, 28, 0); leg1.rotation.z = -0.22;
-      const leg2 = leg1.clone(); leg2.position.x = 14; leg2.rotation.z = 0.22;
-      fwGroup.add(rim, innerRim, leg1, leg2);
-      fwGroup.position.set(fwSpot.x, 0, fwSpot.z);
-      fwGroup.lookAt(0, 20, 0);
-      trackGroup.add(fwGroup);
-    }
-  }
-
-  // --- 10. Bahrain Red-Lit Sakhir Tower Landmark ---
-  if (trackDef.id === 'bahrain') {
-    const twSpot = safePlaceOffRoad(-105, 38, 46);
-    if (twSpot) {
-      const twGroup = new THREE.Group();
-      const core = new THREE.Mesh(new THREE.CylinderGeometry(7.5, 9.5, 44, 14), trussMat);
-      core.position.y = 22;
-      twGroup.add(core);
-      const bandMat = new THREE.MeshBasicMaterial({ color: 0xff2626 });
-      for (let y = 10; y <= 40; y += 6) {
-        const b = new THREE.Mesh(new THREE.TorusGeometry(8.2 + (44 - y) * 0.04, 0.65, 6, 20), bandMat);
-        b.rotation.x = Math.PI / 2; b.position.y = y;
-        twGroup.add(b);
-      }
-      twGroup.position.set(twSpot.x, 0, twSpot.z);
-      trackGroup.add(twGroup);
-    }
-  }
-
-  // --- 11. Monaco Harbour Sea, Luxury White Yachts & Wide Zero-Clip Tunnel! ---
+  // --- 10. Wide Monaco Lit Tunnel (radius 16.8m sits strictly OUTSIDE barrier!) ---
   if (isMonaco) {
-    const sea = new THREE.Mesh(
-      new THREE.PlaneGeometry(1100, 680),
-      new THREE.MeshStandardMaterial({ color: 0x0b6fa4, roughness: 0.14, metalness: 0.35, envMapIntensity: 1.4 })
-    );
-    sea.rotation.x = -Math.PI / 2;
-    sea.position.set(cx - 420, -2.0, cz - 420);
-    trackGroup.add(sea);
-    const yachtHull = new THREE.InstancedMesh(new THREE.BoxGeometry(5.8, 2.8, 17), new THREE.MeshLambertMaterial({ color: 0xf8fafc }), 14);
-    const yachtDeck = new THREE.InstancedMesh(new THREE.BoxGeometry(4.0, 2.2, 8.5), new THREE.MeshLambertMaterial({ color: 0xe2e8f0 }), 14);
-    let yPlaced = 0;
-    for (let i = 0; i < 14; i++) {
-      const yx = cx - 260 - (i % 7) * 34;
-      const yz = cz - 280 - Math.floor(i / 7) * 46;
-      if (distanceToCenterline(yx, yz) < 42) continue;
-      dummy.position.set(yx, -0.6, yz); dummy.rotation.set(0, 0.28 + (i % 3) * 0.15, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix();
-      yachtHull.setMatrixAt(yPlaced, dummy.matrix);
-      dummy.position.y = 1.6; dummy.updateMatrix();
-      yachtDeck.setMatrixAt(yPlaced++, dummy.matrix);
-    }
-    yachtHull.count = yPlaced;
-    yachtDeck.count = yPlaced;
-    yachtHull.instanceMatrix.needsUpdate = true;
-    yachtDeck.instanceMatrix.needsUpdate = true;
-    trackGroup.add(yachtHull, yachtDeck);
-
-    // Wide Monaco Lit Tunnel (radius 16.8m sits strictly OUTSIDE barrier so cars can never clip wall!)
     const tStart = Math.round(numSamples * 0.44);
     const tLen = Math.round(numSamples * 0.10);
     const archMat = new THREE.MeshLambertMaterial({ color: 0x334155, side: THREE.DoubleSide });

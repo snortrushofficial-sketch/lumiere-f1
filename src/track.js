@@ -577,8 +577,10 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
   const halfW = TRACK_WIDTH * 0.5;
   const isWet = weatherDef.isWet;
   const isNight = Boolean(weatherDef.isNight);
+  const theme = trackDef.theme || {};
+  const roadColor = isWet ? 0x6f7c8a : (theme.asphalt ?? (isNight ? 0xb4bcc8 : 0xd0cec8));
   const roadMat = isLowGfx
-    ? new THREE.MeshLambertMaterial({ map: asphaltDiff, color: isWet ? 0x7b8794 : isNight ? 0x9aa4b2 : 0xffffff })
+    ? new THREE.MeshLambertMaterial({ map: asphaltDiff, color: isWet ? 0x7b8794 : roadColor })
     : new THREE.MeshStandardMaterial({
         map: asphaltDiff,
         normalMap: asphaltNor,
@@ -587,7 +589,7 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
         roughness: isWet ? 0.12 : isNight ? 0.62 : 0.86,
         metalness: isWet ? 0.42 : isNight ? 0.12 : 0.05,
         envMapIntensity: isWet ? 1.85 : isNight ? 0.95 : 0.72,
-        color: isWet ? 0x6f7c8a : isNight ? 0xb4bcc8 : 0xd0cec8,
+        color: roadColor,
       });
   trackGroup.add(buildRibbon(halfW, -halfW, 0.0, 2.5, 5.4, roadMat, 'track_asphalt', true));
 
@@ -672,7 +674,7 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
 
   // --- 4. Biome-Matched Verges (Lush Green / Desert Sand / Street Slate) + Gravel Traps ---
   const isUrbanVerge = isStreetNight || isMonaco;
-  const vergeTint = isDesert ? 0xd8b882 : isUrbanVerge ? 0x56606e : isForest ? 0x6ea052 : 0x7aa85c;
+  const vergeTint = theme.verge ?? (isDesert ? 0xd8b882 : isUrbanVerge ? 0x56606e : isForest ? 0x6ea052 : 0x7aa85c);
   const vergeMap = isUrbanVerge ? asphaltDiff : grassDiff;
   const vergeNor = isUrbanVerge ? asphaltNor : grassNor;
   const vergeRough = isUrbanVerge ? asphaltRough : grassRough;
@@ -828,16 +830,18 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
 
   // --- 7. Full PBR Corrugated Steel Armco Barriers + Tension-Cable Catch Fence ---
   const barrierOffset = halfW + KERB_WIDTH + RUNOFF_WIDTH + 0.5;
+  const barrierColor = theme.barrier ?? 0xd8dee6;
   const barrierMat = isLowGfx
-    ? new THREE.MeshLambertMaterial({ map: metalDiff, side: THREE.DoubleSide })
+    ? new THREE.MeshLambertMaterial({ map: metalDiff, color: barrierColor, side: THREE.DoubleSide })
     : new THREE.MeshStandardMaterial({
         map: metalDiff,
         normalMap: metalNor,
         normalScale: new THREE.Vector2(0.8, 0.8),
         roughnessMap: metalRough,
         roughness: 0.48,
-        metalness: 0.72,
-        envMapIntensity: 0.95,
+        metalness: 0.58,
+        envMapIntensity: 0.85,
+        color: barrierColor,
         side: THREE.DoubleSide,
       });
   const fenceTex = isLowGfx ? null : buildCatchFenceTexture();
@@ -959,7 +963,7 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
   // --- 9. Grandstand with Photo-Textured Crowd & PBR Concrete Pit Building ---
   const standGroup = new THREE.Group();
   const concreteMat = isLowGfx
-    ? new THREE.MeshLambertMaterial({ map: concDiff, color: 0xe6e6e0 })
+    ? new THREE.MeshLambertMaterial({ map: concDiff, color: theme.stand ?? 0xe6e6e0 })
     : new THREE.MeshStandardMaterial({
         map: concDiff,
         normalMap: concNor,
@@ -967,16 +971,17 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
         roughnessMap: concRough,
         roughness: 0.88,
         metalness: 0.04,
+        color: theme.stand ?? 0xe6e6e0,
       });
   const roofMat = isLowGfx
-    ? new THREE.MeshLambertMaterial({ map: metalDiff, color: 0xf1f5f9 })
+    ? new THREE.MeshLambertMaterial({ map: metalDiff, color: theme.roof ?? 0xf1f5f9 })
     : new THREE.MeshStandardMaterial({
         map: metalDiff,
         normalMap: metalNor,
         roughnessMap: metalRough,
         roughness: 0.42,
-        metalness: 0.58,
-        color: 0xe6ecf2,
+        metalness: 0.50,
+        color: theme.roof ?? 0xe6ecf2,
       });
   const glassMat = isLowGfx
     ? new THREE.MeshBasicMaterial({ map: buildHospitalityGlassTexture() })

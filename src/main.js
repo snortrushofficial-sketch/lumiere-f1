@@ -1439,6 +1439,7 @@ function tick(now) {
 
   updateWeatherParticles(rawDt);
   updateCamera(rawDt);
+  if (track?.updateVegetationLOD) track.updateVegetationLOD(camera.position.x, camera.position.z);
   if (!isLowGfx && playerEntry) {
     const p = playerEntry.state;
     const sp = getWeatherDef().sunPos;
@@ -1537,9 +1538,14 @@ window.__LUMIERE__ = {
     composerPasses: isLowGfx ? 0 : composer.passes.length,
     pixelRatio: renderer.getPixelRatio(),
     carCount: cars.length,
-    treeCount: scene.getObjectByName('distant_trees_crowns')?.count || 0,
-    bushCount: scene.getObjectByName('roadside_bushes')?.count || 0,
-    tuftCount: scene.getObjectByName('roadside_grass_tufts')?.count || 0,
+    treeCount: track?.vegStats?.nearTotal || 0,
+    farTreeCount: track?.vegStats?.farBillboards || 0,
+    bushCount: track?.vegStats?.bushes || 0,
+    tuftCount: track?.vegStats?.tufts || 0,
+    totalVegetation: track?.vegStats?.total || 0,
+    vegQuadrants: track?.vegStats?.quadrantMeshes || 0,
+    minTreeDistM: track?.vegStats?.minTreeDistM || 0,
+    vegStats: track?.vegStats || null,
   }),
   setCameraMode: (m) => {
     if (CAMERA_MODES.includes(m)) {
@@ -1687,16 +1693,7 @@ window.__LUMIERE__ = {
   getTrackInfo: () => ({
     id: selectedTrackId, name: getTrackDef().name, totalLengthM: Math.round(track.totalLength),
     drsZones: track.drsZones.map((z) => ({ label: z.label, startFrac: +z.startFrac.toFixed(2), endFrac: +z.endFrac.toFixed(2) })),
-    minTreeDistM: (() => {
-      const inst = scene.getObjectByName('distant_trees_crowns');
-      if (!inst) return null;
-      let min = Infinity; const m = new THREE.Matrix4(), v = new THREE.Vector3();
-      for (let i = 0; i < inst.count; i++) {
-        inst.getMatrixAt(i, m); v.setFromMatrixPosition(m);
-        min = Math.min(min, track.distanceToCenterline(v.x, v.z));
-      }
-      return +min.toFixed(1);
-    })(),
+    minTreeDistM: track?.vegStats?.minTreeDistM ?? null,
   }),
 };
 

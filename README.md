@@ -1,15 +1,28 @@
-# LUMIERE — Mobile F1 Racing Game (24-Track Identity Build)
+# LUMIERE — Mobile F1 Racing Game (24-Track Identity & Dense Forest Build)
 
-A mobile F1 racing game built with **Vite**, **Three.js**, **24 distinct Formula 1 Grand Prix circuits** (unique colours, themes, and 3D hero landmarks), **5 weather conditions (including Night)**, **Poly Haven CC0 HDRIs + PBR maps**, **pro third-person chase camera**, **ghost AI overtaking**, **fair DRS**, and an offline **Android WebView APK**.
+A mobile F1 racing game built with **Vite**, **Three.js**, **24 distinct Formula 1 Grand Prix circuits** (unique colours, themes, and 3D hero landmarks), **11,300+ instanced forest/park vegetation with billboard LODs & imperfect patchy grass**, **5 weather conditions (including Night)**, **Poly Haven CC0 HDRIs + PBR maps**, **pro third-person chase camera**, **ghost AI overtaking**, **fair DRS**, and an offline **Android WebView APK**.
 
-> **Direct APK Download (`lumiere-identity-debug.apk`, 13 MB):**
-> https://github.com/snortrushofficial-sketch/lumiere-f1/raw/main/releases/lumiere-identity-debug.apk
+> **Direct APK Download (`lumiere-forest-debug.apk`, 13 MB):**
+> https://github.com/snortrushofficial-sketch/lumiere-f1/raw/main/releases/lumiere-forest-debug.apk
 >
-> *(Only the latest two APKs are kept in `releases/`; `dist/` and future `releases/*.apk` are gitignored.)*
+> *(Only the latest two APKs are kept in `releases/`: `lumiere-identity-debug.apk` and `lumiere-forest-debug.apk`. `dist/` and future `releases/*.apk` are gitignored.)*
 
 ---
 
-## What Changed in `lumiere-identity-debug.apk`
+## What Changed in `lumiere-forest-debug.apk` (Vegetation Density Pass)
+- **11,286–11,338 instanced trees, bushes & wild grass tufts** on forest/park tracks (`spa`, `monza`, `suzuka`, `silverstone`) in Standard mode (`3,740` in Low GFX):
+  - **2,200 near multi-species cross-card trees** tightly lining both sides of the barriers (`minDist = 23.5–23.8 m`, zero road intrusions; pine+oak on Spa/Suzuka, oak+cypress on Monza, oak+pine on Silverstone).
+  - **4,190–4,208 far canopy LOD billboards** (single-quad **2 triangles each**!) carpeting distant slopes and hills (`54–475 m`).
+  - **2,689–2,732 dense undergrowth bushes** sealing the forest wall base (`20.4–280 m`).
+  - **2,200 wild meadow grass tufts** along verges strictly outside the barriers (`17.5–50 m`).
+- **Spatial quadrant frustum & distance culling** (`addQuadrantInstanced` + zero-allocation `updateVegetationLOD` in `src/track.js` / `src/main.js`) with `alphaTest` + `depthWrite: true` (early-Z opaque discard, zero alpha-blending overdraw on Adreno 619). Mid-lap visible draw calls dropped to **`128–152`**!
+- **Mixed imperfect grass texture** (`buildImperfectGrassTex` + multi-tone vertex colors on `verge_left`, `verge_right`, and `terrain`): blends real photo grass grain with irregular dry olive-straw patches, damp dark moss, and subtle bare-soil wear — no uniform clean green.
+- **Verified (`960×432`, Headless Chromium SwiftShader):** `0` console/page errors, clean full laps on Spa (`cloudy`, `40.98 s`), Monza (`sunset`, `37.55 s`), Suzuka (`sunny`, `55.90 s`), Silverstone (`cloudy`, `44.40 s`), Monaco (`sunny`, `38.67 s`), Bahrain (`night`, `46.63 s`), and Singapore (`night`, `48.32 s`).
+- **Honest FPS note:** CPU SwiftShader measured **`20–31 FPS`** (`128–152` mid-lap draw calls, `174–188k` tris Standard / `120k` Low GFX). Real Moto G45 (Adreno 619) FPS must be measured on-device.
+
+---
+
+## Previous Build: `lumiere-identity-debug.apk`
 1. **24 Unmistakable Track Identities (`src/trackLandmarks.js`, `src/tracksData.js`, `src/track.js`):**
    - Every circuit now has its **own unique colour theme** (`asphalt`, `verge`, `kerbTint`, `barrier`, `roof`, `stand`, `pit`, and sponsor boards replacing the old hardcoded `SOLEIL GP` board) **plus** an iconic 3D hero landmark framed directly ahead of the start straight:
      - **Monaco** (`sunny`): turquoise harbour, white yachts, pastel Riviera cliffs, wide zero-clip tunnel, red walls.
@@ -46,5 +59,5 @@ A mobile F1 racing game built with **Vite**, **Three.js**, **24 distinct Formula
 npm install
 npm run dev
 npm run build
-./android/build-apk.sh releases/lumiere-identity-debug.apk
+./android/build-apk.sh releases/lumiere-forest-debug.apk
 ```

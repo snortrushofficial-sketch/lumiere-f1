@@ -95,6 +95,91 @@ function getCachedTex(loader, url, rx = 1, ry = 1, isColor = true, aniso = 2) {
   return tex;
 }
 
+const patchyGrassCache = new Map();
+function buildImperfectGrassTex(baseUrl, seed = 42, isDry = false) {
+  const key = `${baseUrl}|${seed}|${isDry}`;
+  if (patchyGrassCache.has(key)) return patchyGrassCache.get(key);
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 512;
+  const ctx = c.getContext('2d');
+  const rng = mulberry32(seed);
+
+  // Immediate rich base so frame 1 already looks organic and non-uniform
+  ctx.fillStyle = isDry ? '#8c7e4e' : '#4a6432';
+  ctx.fillRect(0, 0, 512, 512);
+
+  function paintImperfections() {
+    // Organic patches: dry yellow-olive straw, damp dark moss, worn dirt spots
+    const patchColors = isDry
+      ? ['rgba(130,108,64,0.34)', 'rgba(88,82,42,0.28)', 'rgba(162,142,88,0.28)', 'rgba(72,62,40,0.24)']
+      : ['rgba(32,52,24,0.38)', 'rgba(104,114,48,0.34)', 'rgba(128,112,62,0.30)', 'rgba(62,56,36,0.26)', 'rgba(46,74,34,0.28)'];
+    for (let i = 0; i < 165; i++) {
+      const px = rng() * 512;
+      const py = rng() * 512;
+      const rad = 14 + rng() * 56;
+      const col = patchColors[Math.floor(rng() * patchColors.length)];
+      const g = ctx.createRadialGradient(px, py, rad * 0.1, px, py, rad);
+      g.addColorStop(0, col);
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g;
+      // Tile seamlessly across canvas borders
+      for (const ox of [-512, 0, 512]) {
+        for (const oy of [-512, 0, 512]) {
+          if (px + ox + rad < 0 || px + ox - rad > 512 || py + oy + rad < 0 || py + oy - rad > 512) continue;
+          ctx.beginPath();
+          ctx.arc(px + ox, py + oy, rad, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+    // Subtle bare earth/gravel flecks & blade texture streaks
+    for (let i = 0; i < 1400; i++) {
+      const bx = rng() * 512;
+      const by = rng() * 512;
+      const len = 3 + rng() * 9;
+      const t = rng();
+      ctx.strokeStyle = t < 0.35
+        ? 'rgba(30,44,20,0.28)'
+        : t < 0.68
+          ? 'rgba(148,140,72,0.26)'
+          : 'rgba(92,78,52,0.22)';
+      ctx.lineWidth = 1 + rng() * 1.4;
+      ctx.beginPath();
+      ctx.moveTo(bx, by);
+      ctx.lineTo(bx + (rng() - 0.5) * 4, by - len);
+      ctx.stroke();
+    }
+  }
+
+  paintImperfections();
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
+
+  const img = new Image();
+  img.crossOrigin = 'anonymous';
+  img.onload = () => {
+    ctx.drawImage(img, 0, 0, 512, 512);
+    paintImperfections();
+    // Subtle dry dirt track-edge wear along left/right strip edges
+    const edgeGradL = ctx.createLinearGradient(0, 0, 96, 0);
+    edgeGradL.addColorStop(0, isDry ? 'rgba(122,96,60,0.34)' : 'rgba(84,74,50,0.32)');
+    edgeGradL.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = edgeGradL;
+    ctx.fillRect(0, 0, 96, 512);
+    tex.needsUpdate = true;
+    if (tex.userData?.onReady) tex.userData.onReady.forEach((fn) => fn());
+  };
+  img.src = baseUrl;
+
+  patchyGrassCache.set(key, tex);
+  return tex;
+}
+
 const TRACK_SCALE = 1.85;
 
 export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weatherDef = WEATHERS[0]) {
@@ -330,7 +415,23 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
   const grassRough = isLowGfx ? null : getCachedTex(texLoader, '/textures/pbr/grass_rough.jpg', 1, 1, false, maxAniso);
 
   const hillTexUrl = isDesert ? '/textures/sand_desert.jpg' : isForest ? '/textures/grass_rich.jpg' : '/textures/hill_diff.jpg';
-  const hillDiff = getCachedTex(texLoader, hillTexUrl, isDesert ? 52 : 44, isDesert ? 52 : 44, true, maxAniso);
+  const hillBaseSeed = trackDef.id.split('').reduce((a, ch) => a * 31 + ch.charCodeAt(0), 1337);
+  let hillDiff;
+  if (isForest) {
+    const hillPatchBase = buildImperfectGrassTex(trackDef.grassTex, hillBaseSeed + 17, false);
+    hillDiff = hillPatchBase.clone();
+    hillDiff.wrapS = THREE.RepeatWrapping;
+    hillDiff.wrapT = THREE.RepeatWrapping;
+    hillDiff.repeat.set(42, 42);
+    hillDiff.anisotropy = maxAniso;
+    hillDiff.needsUpdate = true;
+    // Keep cloned wrapper updated when async photo grass image finishes compositing
+    if (!hillPatchBase.userData) hillPatchBase.userData = {};
+    if (!hillPatchBase.userData.onReady) hillPatchBase.userData.onReady = [];
+    hillPatchBase.userData.onReady.push(() => { hillDiff.needsUpdate = true; });
+  } else {
+    hillDiff = getCachedTex(texLoader, hillTexUrl, isDesert ? 52 : 44, isDesert ? 52 : 44, true, maxAniso);
+  }
   const hillNor = isLowGfx ? null : getCachedTex(texLoader, isDesert ? '/textures/pbr/gravel_nor.jpg' : '/textures/pbr/aerial_rock_nor.jpg', isDesert ? 52 : 44, isDesert ? 52 : 44, false, maxAniso);
   const hillRough = isLowGfx ? null : getCachedTex(texLoader, isDesert ? '/textures/pbr/gravel_rough.jpg' : '/textures/pbr/aerial_rock_rough.jpg', isDesert ? 52 : 44, isDesert ? 52 : 44, false, maxAniso);
 
@@ -461,8 +562,16 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
 
     const hRel = y - sample.pos.y;
     const patch = 0.5 + 0.5 * Math.sin(wx * 0.019) * Math.cos(wz * 0.015);
-    cTmp.copy(colLush).lerp(colMeadow, patch * 0.45);
-    cTmp.lerp(colMoss, (0.5 + 0.5 * Math.cos((wx + wz) * 0.013)) * 0.28);
+    const patchFine = 0.5 + 0.5 * Math.sin(wx * 0.061 + wz * 0.047) * Math.cos(wz * 0.053 - wx * 0.029);
+    const dryPatch = THREE.MathUtils.smoothstep(Math.sin(wx * 0.024 - wz * 0.017) * Math.cos(wx * 0.011 + wz * 0.027), 0.12, 0.72);
+    cTmp.copy(colLush).lerp(colMeadow, patch * 0.52);
+    cTmp.lerp(colMoss, (0.5 + 0.5 * Math.cos((wx + wz) * 0.013)) * 0.36);
+    if (!isDesert && !isStreetNight) {
+      // Break up uniform clean green with dry olive-straw and dark mossy soil mottling
+      cTmp.lerp(colRock, dryPatch * 0.24 + patchFine * 0.12);
+      const darkFloor = THREE.MathUtils.smoothstep(patchFine, 0.58, 0.96);
+      cTmp.lerp(colDarkCliff, darkFloor * 0.18);
+    }
     const rockMix = THREE.MathUtils.smoothstep(hRel, 16, 56);
     cTmp.lerp(colRock, rockMix * 0.76);
     // Dark rocky cliff bands along steeper ridges
@@ -541,8 +650,10 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
     trackGroup.add(rMesh);
   }
 
-  function buildRibbon(leftOffsetFn, rightOffsetFn, yOffset, uScale, vTileMeters, mat, name, receiveShadow = true) {
+  function buildRibbon(leftOffsetFn, rightOffsetFn, yOffset, uScale, vTileMeters, mat, name, receiveShadow = true, vertexColorFn = null) {
     const positions = [], normals = [], uvs = [], indices = [];
+    const colors = vertexColorFn ? [] : null;
+    const cBuf = vertexColorFn ? new THREE.Color() : null;
     for (let i = 0; i <= NUM_SAMPLES; i++) {
       const s = samples[i % NUM_SAMPLES];
       const lOff = typeof leftOffsetFn === 'function' ? leftOffsetFn(s) : leftOffsetFn;
@@ -552,6 +663,10 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
       pl.y += yOffset;
       pr.y += yOffset;
       positions.push(pl.x, pl.y, pl.z, pr.x, pr.y, pr.z);
+      if (vertexColorFn) {
+        vertexColorFn(pl.x, pl.z, 0, cBuf); colors.push(cBuf.r, cBuf.g, cBuf.b);
+        vertexColorFn(pr.x, pr.z, 1, cBuf); colors.push(cBuf.r, cBuf.g, cBuf.b);
+      }
       const n = new THREE.Vector3().crossVectors(s.left, s.tangent).normalize();
       if (n.y < 0) n.negate();
       normals.push(n.x, n.y, n.z, n.x, n.y, n.z);
@@ -566,6 +681,7 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
     geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
     geo.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
     geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    if (colors) geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
     geo.setIndex(indices);
     const mesh = new THREE.Mesh(geo, mat);
     mesh.receiveShadow = receiveShadow && !isLowGfx;
@@ -672,25 +788,45 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
     trackGroup.add(brd);
   }
 
-  // --- 4. Biome-Matched Verges (Lush Green / Desert Sand / Street Slate) + Gravel Traps ---
+  // --- 4. Biome-Matched Verges (Mixed Imperfect Grass / Desert Sand / Street Slate) + Gravel Traps ---
   const isUrbanVerge = isStreetNight || isMonaco;
   const vergeTint = theme.verge ?? (isDesert ? 0xd8b882 : isUrbanVerge ? 0x56606e : isForest ? 0x6ea052 : 0x7aa85c);
-  const vergeMap = isUrbanVerge ? asphaltDiff : grassDiff;
+  const trackSeed = trackDef.id.split('').reduce((a, ch) => a * 31 + ch.charCodeAt(0), 1337);
+  const vergeMap = isUrbanVerge
+    ? asphaltDiff
+    : isDesert
+      ? grassDiff
+      : buildImperfectGrassTex(trackDef.grassTex, trackSeed + 91, trackDef.id === 'bahrain' || trackDef.id === 'madrid');
   const vergeNor = isUrbanVerge ? asphaltNor : grassNor;
   const vergeRough = isUrbanVerge ? asphaltRough : grassRough;
+  const usePatchyVergeColors = !isUrbanVerge && !isDesert;
   const grassVergeMat = isLowGfx
-    ? new THREE.MeshLambertMaterial({ map: vergeMap, color: vergeTint })
+    ? new THREE.MeshLambertMaterial({ map: vergeMap, color: vergeTint, vertexColors: usePatchyVergeColors })
     : new THREE.MeshStandardMaterial({
         map: vergeMap,
         normalMap: vergeNor,
-        normalScale: new THREE.Vector2(isUrbanVerge ? 0.55 : 0.85, isUrbanVerge ? 0.55 : 0.85),
+        normalScale: new THREE.Vector2(isUrbanVerge ? 0.55 : 0.95, isUrbanVerge ? 0.55 : 0.95),
         roughnessMap: vergeRough,
-        roughness: isUrbanVerge ? 0.88 : 0.94,
-        metalness: 0.02,
+        roughness: isUrbanVerge ? 0.88 : 0.96,
+        metalness: 0.01,
         color: vergeTint,
+        vertexColors: usePatchyVergeColors,
       });
-  trackGroup.add(buildRibbon(halfW + KERB_WIDTH + RUNOFF_WIDTH + 4.5, halfW + 0.08, -0.025, 2.4, 6.0, grassVergeMat, 'verge_left', true));
-  trackGroup.add(buildRibbon(-(halfW + 0.08), -(halfW + KERB_WIDTH + RUNOFF_WIDTH + 4.5), -0.025, 2.4, 6.0, grassVergeMat, 'verge_right', true));
+  const vergeColorFn = usePatchyVergeColors ? (wx, wz, edgeSide, out) => {
+    const n1 = 0.5 + 0.5 * Math.sin(wx * 0.095 + wz * 0.072);
+    const n2 = 0.5 + 0.5 * Math.cos(wx * 0.044 - wz * 0.058);
+    const dry = THREE.MathUtils.smoothstep(n1 * 0.58 + n2 * 0.42, 0.46, 0.86);
+    const moss = THREE.MathUtils.smoothstep(1.0 - n1, 0.48, 0.88);
+    // Noticeable olive-straw dry patches & darker damp moss mottling
+    out.setRGB(
+      0.92 + dry * 0.28 - moss * 0.28,
+      0.96 - dry * 0.08 - moss * 0.18,
+      0.84 - dry * 0.30 - moss * 0.22
+    );
+  } : null;
+  const vergeOuter = halfW + KERB_WIDTH + RUNOFF_WIDTH + 6.5;
+  trackGroup.add(buildRibbon(vergeOuter, halfW + 0.08, -0.025, 2.8, 7.5, grassVergeMat, 'verge_left', true, vergeColorFn));
+  trackGroup.add(buildRibbon(-(halfW + 0.08), -vergeOuter, -0.025, 2.8, 7.5, grassVergeMat, 'verge_right', true, vergeColorFn));
 
   const gravelMat = isLowGfx
     ? new THREE.MeshLambertMaterial({ map: gravelDiff, color: 0xebe6d6 })
@@ -1133,155 +1269,339 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
     return g;
   }
 
-  // --- 11. 3x+ Naturally Clustered Forest Trees (1 InstancedMesh draw call, strictly >= 23m off road!) ---
-  const rand = mulberry32(trackDef.id.split('').reduce((a, ch) => a * 31 + ch.charCodeAt(0), 1337));
-  // Seed 28 natural grove anchor centers around the circuit & hillside valleys
+  // --- 11. High-Density Instanced Vegetation (10,000+ on forest/park tracks with LOD billboards & quadrant frustum/distance culling) ---
+  const rand = mulberry32(trackSeed);
+  const isParkOrHills = biome === 'park_lake' || biome === 'rolling_hills' || biome === 'hills_festival' || biome === 'modern';
+  const altTreeUrl =
+    trackDef.id === 'monza' ? '/textures/tree_cypress.png' :
+    trackDef.treeTex.includes('pine') ? '/textures/tree_oak.png' :
+    '/textures/pbr/tree_pine.png';
+  const useMixedSpecies = (isForest || isParkOrHills) && !isDesert && !isStreetNight && !isMonaco;
+  const altTreeTex = useMixedSpecies ? getCachedTex(texLoader, altTreeUrl, 1, 1, true, 2) : treeTex;
+
+  // Fast O(1) spatial hash over centerline samples for exact intrusion checks during 10k+ placement
+  const CELL = 32;
+  const sampleGrid = new Map();
+  for (let i = 0; i < NUM_SAMPLES; i++) {
+    const p = samples[i].pos;
+    const key = `${Math.floor(p.x / CELL)},${Math.floor(p.z / CELL)}`;
+    let arr = sampleGrid.get(key);
+    if (!arr) { arr = []; sampleGrid.set(key, arr); }
+    arr.push(i);
+  }
+  function exactMinDistUnder64(wx, wz) {
+    const cx = Math.floor(wx / CELL);
+    const cz = Math.floor(wz / CELL);
+    let bestSq = Infinity;
+    for (let dx = -2; dx <= 2; dx++) {
+      for (let dz = -2; dz <= 2; dz++) {
+        const arr = sampleGrid.get(`${cx + dx},${cz + dz}`);
+        if (!arr) continue;
+        for (let k = 0; k < arr.length; k++) {
+          const p = samples[arr[k]].pos;
+          const dSq = (wx - p.x) * (wx - p.x) + (wz - p.z) * (wz - p.z);
+          if (dSq < bestSq) bestSq = dSq;
+        }
+      }
+    }
+    return bestSq === Infinity ? 999 : Math.sqrt(bestSq);
+  }
+  function isInBuildingPad(wx, wz) {
+    if (wx > 8 && wx < 74 && wz > -130 && wz < 70) return true; // Main grandstand
+    if (wx < -8 && wx > -62 && wz > -116 && wz < 50) return true; // Pit building & tower
+    return false;
+  }
+
+  // Natural 6-tone foliage palette (never uniform green!) modulated by weather mood
+  const foliagePalette = isDesert
+    ? [[0.78, 0.80, 0.56], [0.66, 0.72, 0.48], [0.84, 0.78, 0.52], [0.58, 0.64, 0.44]]
+    : trackDef.id === 'monza'
+      ? [[0.54, 0.68, 0.42], [0.68, 0.80, 0.48], [0.84, 0.82, 0.48], [0.96, 0.84, 0.50], [0.64, 0.74, 0.46], [0.92, 0.76, 0.46]]
+      : [[0.46, 0.64, 0.44], [0.58, 0.78, 0.50], [0.72, 0.88, 0.54], [0.84, 0.90, 0.56], [0.60, 0.74, 0.54], [0.78, 0.80, 0.50]];
+  const wR = weatherDef.id === 'rain' ? 0.62 : weatherDef.id === 'sunset' ? 1.12 : weatherDef.id === 'cloudy' ? 0.86 : weatherDef.id === 'night' ? 0.40 : 1.0;
+  const wG = weatherDef.id === 'rain' ? 0.66 : weatherDef.id === 'sunset' ? 0.96 : weatherDef.id === 'cloudy' ? 0.88 : weatherDef.id === 'night' ? 0.44 : 1.0;
+  const wB = weatherDef.id === 'rain' ? 0.68 : weatherDef.id === 'sunset' ? 0.68 : weatherDef.id === 'cloudy' ? 0.90 : weatherDef.id === 'night' ? 0.52 : 1.0;
+
+  function buildSingleQuadGeo(w, h, yShift) {
+    const g = new THREE.PlaneGeometry(w, h);
+    g.translate(0, yShift, 0);
+    return g;
+  }
+
+  const vegLodGroups = [];
+  function addQuadrantInstanced(items, geo, mat, baseName, maxDist, scaleFn, rotFn, tintFn) {
+    if (items.length === 0) return 0;
+    const buckets = [[], [], [], []];
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i];
+      const q = (it.x >= trackCx ? 1 : 0) + (it.z >= trackCz ? 2 : 0);
+      buckets[q].push(it);
+    }
+    const dummy = new THREE.Object3D();
+    const col = new THREE.Color();
+    let total = 0;
+    buckets.forEach((b, qi) => {
+      if (b.length === 0) return;
+      const inst = new THREE.InstancedMesh(geo, mat, b.length);
+      let minX = Infinity, maxX = -Infinity, minZ = Infinity, maxZ = -Infinity;
+      for (let i = 0; i < b.length; i++) {
+        const it = b[i];
+        dummy.position.set(it.x, it.y, it.z);
+        scaleFn(it, dummy);
+        rotFn(it, dummy);
+        dummy.updateMatrix();
+        inst.setMatrixAt(i, dummy.matrix);
+        tintFn(it, col);
+        inst.setColorAt(i, col);
+        if (it.x < minX) minX = it.x;
+        if (it.x > maxX) maxX = it.x;
+        if (it.z < minZ) minZ = it.z;
+        if (it.z > maxZ) maxZ = it.z;
+      }
+      inst.instanceMatrix.needsUpdate = true;
+      if (inst.instanceColor) inst.instanceColor.needsUpdate = true;
+      inst.computeBoundingSphere();
+      inst.frustumCulled = true;
+      inst.name = `${baseName}_q${qi}`;
+      trackGroup.add(inst);
+      const bCx = (minX + maxX) * 0.5;
+      const bCz = (minZ + maxZ) * 0.5;
+      const bR = Math.hypot((maxX - minX) * 0.5, (maxZ - minZ) * 0.5) + 18;
+      vegLodGroups.push({ mesh: inst, cx: bCx, cz: bCz, r: bR, maxDist });
+      total += b.length;
+    });
+    return total;
+  }
+
+  // Target counts: 11,600+ on forest/old_park (Spa, Monza, Suzuka, Silverstone)!
+  const counts = isLowGfx
+    ? isForest ? { near1: 480, near2: 260, far: 1500, bush: 850, tuft: 650 }
+      : isParkOrHills ? { near1: 280, near2: 140, far: 720, bush: 480, tuft: 420 }
+      : { near1: 90, near2: 0, far: 80, bush: 90, tuft: 70 }
+    : isForest ? { near1: 1400, near2: 800, far: 4400, bush: 2800, tuft: 2200 }
+      : isParkOrHills ? { near1: 850, near2: 450, far: 2200, bush: 1600, tuft: 1400 }
+      : isMonaco ? { near1: 240, near2: 0, far: 200, bush: 180, tuft: 140 }
+      : isStreetNight ? { near1: 180, near2: 0, far: 120, bush: 140, tuft: 80 }
+      : { near1: 160, near2: 0, far: 90, bush: 140, tuft: 120 }; // desert
+
+  // Seed 44 organic grove clusters around the circuit & rolling hills
   const groves = [];
-  for (let attempt = 0; attempt < 900 && groves.length < 28; attempt++) {
-    const gx = trackCx + (rand() - 0.5) * (trackMaxR * 2.5 + 320);
-    const gz = trackCz + (rand() - 0.5) * (trackMaxR * 2.5 + 320);
-    const d = distanceToCenterline(gx, gz);
-    if (d < 42 || d > 420) continue;
-    if (gx > 8 && gx < 68 && gz > -118 && gz < 62) continue;
-    if (gx < -10 && gx > -56 && gz > -104 && gz < 44) continue;
-    groves.push({ x: gx, z: gz, r: 28 + rand() * 52 });
+  for (let attempt = 0; attempt < 1200 && groves.length < 44; attempt++) {
+    const gx = trackCx + (rand() - 0.5) * (trackMaxR * 2.5 + 420);
+    const gz = trackCz + (rand() - 0.5) * (trackMaxR * 2.5 + 420);
+    const d = exactMinDistUnder64(gx, gz);
+    if (d < 40) continue;
+    const dFull = d < 64 ? d : distanceToCenterline(gx, gz);
+    if (dFull > 440 || isInBuildingPad(gx, gz)) continue;
+    groves.push({ x: gx, z: gz, r: 28 + rand() * 58 });
   }
 
-  const treeCoords = [];
-  const maxTrees = isLowGfx
-    ? (isDesert || isStreetNight ? 45 : 140)
-    : isDesert ? 90 : isStreetNight ? 105 : isMonaco ? 115 : isForest ? 480 : 340;
-  // 70% inside organic forest groves, 30% scattered naturally along slopes!
-  for (let attempt = 0; attempt < 9000 && treeCoords.length < maxTrees; attempt++) {
-    let wx, wz;
-    if (groves.length > 0 && rand() < 0.72) {
-      const gv = groves[Math.floor(rand() * groves.length)];
-      const ang = rand() * Math.PI * 2;
-      const rad = Math.sqrt(rand()) * gv.r;
-      wx = gv.x + Math.cos(ang) * rad;
-      wz = gv.z + Math.sin(ang) * rad;
-    } else {
-      wx = trackCx + (rand() - 0.5) * (trackMaxR * 2.6 + 380);
-      wz = trackCz + (rand() - 0.5) * (trackMaxR * 2.6 + 380);
+  let minTreeDistM = Infinity;
+  function pickTreeList(targetCount, minOff, maxOff, corridorShare, scaleMin, scaleMax) {
+    const list = [];
+    // Pass 1: dense staggered forest wall tightly lining BOTH sides of the track!
+    const corridorTarget = Math.floor(targetCount * corridorShare);
+    for (let attempt = 0; attempt < corridorTarget * 10 && list.length < corridorTarget; attempt++) {
+      const s = samples[Math.floor(rand() * NUM_SAMPLES)];
+      const side = rand() < 0.5 ? 1 : -1;
+      // Exponential weighting puts dense overlapping rows right behind barriers (23.8..42 m)
+      const rOff = Math.pow(rand(), 1.55);
+      const off = minOff + rOff * (maxOff - minOff);
+      const wx = s.pos.x + s.left.x * side * off;
+      const wz = s.pos.z + s.left.z * side * off;
+      if (isInBuildingPad(wx, wz)) continue;
+      const d = exactMinDistUnder64(wx, wz);
+      if (d < minOff - 0.4) continue;
+      const wy = sampleRenderedTerrainY(wx, wz) - 1.1;
+      if (wy > 100) continue;
+      if (d < minTreeDistM) minTreeDistM = d;
+      // Cap scale slightly for closest row so branches never poke across the 16.35m barrier
+      const maxS = off < 27.5 ? Math.min(scaleMax, 1.24) : scaleMax;
+      const pal = foliagePalette[Math.floor(rand() * foliagePalette.length)];
+      const jit = 0.88 + rand() * 0.24;
+      list.push({
+        x: wx, y: wy, z: wz,
+        s: (scaleMin + rand() * (maxS - scaleMin)) * trackDef.treeScale,
+        sy: 0.84 + rand() * 0.34,
+        rot: rand() * Math.PI * 2,
+        r: pal[0] * jit, g: pal[1] * jit, b: pal[2] * jit,
+      });
     }
-    const dist = distanceToCenterline(wx, wz);
-    if (dist < 30 || dist > 480) continue;
-    if (wx > 12 && wx < 60 && wz > -110 && wz < 58) continue;
-    if (wx < -12 && wx > -50 && wz > -96 && wz < 40) continue;
-    const wy = sampleRenderedTerrainY(wx, wz) - 0.9;
-    // Don't put tall trees on snowy alpine peaks
-    if (wy > 98) continue;
-    treeCoords.push({ x: wx, y: wy, z: wz, s: (0.68 + rand() * 1.28) * trackDef.treeScale });
-  }
-  if (treeCoords.length > 0) {
-    const trees = new THREE.InstancedMesh(
-      buildCrossCardGeo(10.2, 12.2, 5.5),
-      new THREE.MeshBasicMaterial({ map: treeTex, alphaTest: 0.30, side: THREE.DoubleSide }),
-      treeCoords.length
-    );
-    const dummy = new THREE.Object3D();
-    const tint = new THREE.Color();
-    treeCoords.forEach((tc, i) => {
-      dummy.position.set(tc.x, tc.y, tc.z);
-      dummy.scale.set(tc.s, tc.s * (0.88 + rand() * 0.24), tc.s);
-      dummy.rotation.y = rand() * Math.PI * 2;
-      dummy.updateMatrix();
-      trees.setMatrixAt(i, dummy.matrix);
-      const v = weatherDef.id === 'rain' ? 0.58 + rand() * 0.22 : weatherDef.id === 'sunset' ? 0.85 + rand() * 0.25 : 0.78 + rand() * 0.28;
-      tint.setRGB(v * (weatherDef.id === 'sunset' ? 1.12 : 0.94), v * 1.04, v * (weatherDef.id === 'sunset' ? 0.72 : 0.86));
-      trees.setColorAt(i, tint);
-    });
-    trees.instanceMatrix.needsUpdate = true;
-    if (trees.instanceColor) trees.instanceColor.needsUpdate = true;
-    trees.name = 'distant_trees_crowns';
-    trackGroup.add(trees);
+    // Pass 2: natural groves & hillside canopy blanket
+    for (let attempt = 0; attempt < (targetCount - list.length) * 10 + 1200 && list.length < targetCount; attempt++) {
+      let wx, wz;
+      if (groves.length > 0 && rand() < 0.68) {
+        const gv = groves[Math.floor(rand() * groves.length)];
+        const ang = rand() * Math.PI * 2;
+        const rad = Math.sqrt(rand()) * gv.r;
+        wx = gv.x + Math.cos(ang) * rad;
+        wz = gv.z + Math.sin(ang) * rad;
+      } else {
+        wx = trackCx + (rand() - 0.5) * (trackMaxR * 2.6 + 520);
+        wz = trackCz + (rand() - 0.5) * (trackMaxR * 2.6 + 520);
+      }
+      if (isInBuildingPad(wx, wz)) continue;
+      const d = exactMinDistUnder64(wx, wz);
+      if (d < minOff) continue;
+      if (d >= 64 && distanceToCenterline(wx, wz) > 475) continue;
+      const wy = sampleRenderedTerrainY(wx, wz) - 1.2;
+      if (wy > 106) continue;
+      if (d < minTreeDistM) minTreeDistM = d;
+      const pal = foliagePalette[Math.floor(rand() * foliagePalette.length)];
+      const jit = 0.84 + rand() * 0.30;
+      list.push({
+        x: wx, y: wy, z: wz,
+        s: (scaleMin + rand() * (scaleMax - scaleMin)) * trackDef.treeScale,
+        sy: 0.84 + rand() * 0.34,
+        rot: Math.atan2(trackCx - wx, trackCz - wz) + (rand() - 0.5) * 0.85,
+        r: pal[0] * jit, g: pal[1] * jit, b: pal[2] * jit,
+      });
+    }
+    return list;
   }
 
-  // --- 12. Clustered Roadside & Hillside Sage/Olive Bushes (1 InstancedMesh draw call!) ---
+  const nearPrimaryList = pickTreeList(counts.near1, 23.8, isForest ? 68 : 96, isForest ? 0.68 : 0.45, 0.78, 1.48);
+  const nearSecondaryList = counts.near2 > 0 ? pickTreeList(counts.near2, 24.4, isForest ? 76 : 112, isForest ? 0.60 : 0.40, 0.74, 1.42) : [];
+  const farBillboardList = pickTreeList(counts.far, 54.0, 210.0, isForest ? 0.36 : 0.25, 0.90, 1.72);
+
+  // Materials use alphaTest + depthWrite=true (early-Z opaque discard, zero alpha-blending overdraw on Adreno 619!)
+  const treeMat1 = new THREE.MeshBasicMaterial({ map: treeTex, alphaTest: 0.38, depthWrite: true, side: THREE.DoubleSide });
+  const treeMat2 = useMixedSpecies
+    ? new THREE.MeshBasicMaterial({ map: altTreeTex, alphaTest: 0.38, depthWrite: true, side: THREE.DoubleSide })
+    : treeMat1;
+  const farTreeMat = new THREE.MeshBasicMaterial({ map: treeTex, alphaTest: 0.42, depthWrite: true, side: THREE.DoubleSide });
+
+  const isPine1 = trackDef.treeTex.includes('pine');
+  const nearGeo1 = buildCrossCardGeo(isPine1 ? 10.2 : 10.6, isPine1 ? 13.4 : 12.2, isPine1 ? 6.1 : 5.5);
+  const nearGeo2 = buildCrossCardGeo(altTreeUrl.includes('cypress') ? 6.8 : 10.4, altTreeUrl.includes('cypress') ? 14.6 : 12.4, altTreeUrl.includes('cypress') ? 6.5 : 5.6);
+  // Far canopy LOD: single quad = only 2 triangles per tree!
+  const farBillboardGeo = buildSingleQuadGeo(14.0, 15.6, 6.4);
+
+  const nearPrimaryCount = addQuadrantInstanced(
+    nearPrimaryList, nearGeo1, treeMat1, 'distant_trees_crowns', 620,
+    (it, d) => d.scale.set(it.s, it.s * it.sy, it.s),
+    (it, d) => { d.rotation.y = it.rot; },
+    (it, c) => c.setRGB(it.r * wR, it.g * wG, it.b * wB)
+  );
+  const nearSecondaryCount = addQuadrantInstanced(
+    nearSecondaryList, nearGeo2, treeMat2, 'near_trees_alt', 620,
+    (it, d) => d.scale.set(it.s, it.s * it.sy, it.s),
+    (it, d) => { d.rotation.y = it.rot; },
+    (it, c) => c.setRGB(it.r * wR, it.g * wG, it.b * wB)
+  );
+  const farBillboardCount = addQuadrantInstanced(
+    farBillboardList, farBillboardGeo, farTreeMat, 'far_trees_billboards', 980,
+    (it, d) => d.scale.set(it.s, it.s * it.sy, it.s),
+    (it, d) => { d.rotation.y = it.rot; },
+    (it, c) => c.setRGB(it.r * wR * 0.94, it.g * wG * 0.95, it.b * wB * 0.96)
+  );
+
+  // --- 12. Dense Forest-Floor & Roadside Undergrowth Bushes ---
   const bushCoords = [];
-  const maxBushes = isLowGfx ? 120 : 440;
-  for (let attempt = 0; attempt < 8000 && bushCoords.length < maxBushes; attempt++) {
-    let wx, wz;
-    if (groves.length > 0 && rand() < 0.45) {
-      const gv = groves[Math.floor(rand() * groves.length)];
-      const ang = rand() * Math.PI * 2;
-      const rad = gv.r * (0.65 + rand() * 0.55);
-      wx = gv.x + Math.cos(ang) * rad;
-      wz = gv.z + Math.sin(ang) * rad;
-    } else {
-      wx = -660 + rand() * 940;
-      wz = -500 + rand() * 1100;
-    }
-    const dist = distanceToCenterline(wx, wz);
-    if (dist < 19.5 || dist > 260) continue;
-    if (wx > 12 && wx < 60 && wz > -110 && wz < 58) continue;
-    if (wx < -12 && wx > -50 && wz > -96 && wz < 40) continue;
-    const wy = sampleRenderedTerrainY(wx, wz) - 0.35;
-    if (wy > 84) continue;
-    bushCoords.push({ x: wx, y: wy, z: wz, s: 0.72 + rand() * 1.45 });
-  }
-  if (bushCoords.length > 0) {
-    const bushes = new THREE.InstancedMesh(
-      buildCrossCardGeo(3.8, 2.0, 0.82),
-      new THREE.MeshBasicMaterial({ map: bushTex, alphaTest: 0.28, side: THREE.DoubleSide }),
-      bushCoords.length
-    );
-    const dummy = new THREE.Object3D();
-    const tint = new THREE.Color();
-    bushCoords.forEach((bc, i) => {
-      dummy.position.set(bc.x, bc.y, bc.z);
-      dummy.scale.set(bc.s, bc.s, bc.s);
-      dummy.rotation.y = rand() * Math.PI * 2;
-      dummy.updateMatrix();
-      bushes.setMatrixAt(i, dummy.matrix);
-      const v = weatherDef.id === 'rain' ? 0.58 + rand() * 0.22 : 0.76 + rand() * 0.26;
-      tint.setRGB(v * (weatherDef.id === 'sunset' ? 1.12 : 0.96), v, v * (weatherDef.id === 'sunset' ? 0.72 : 0.85));
-      bushes.setColorAt(i, tint);
-    });
-    bushes.instanceMatrix.needsUpdate = true;
-    if (bushes.instanceColor) bushes.instanceColor.needsUpdate = true;
-    bushes.name = 'roadside_bushes';
-    trackGroup.add(bushes);
-  }
-
-  // --- 13. Wild Meadow Grass Tuft Patches along Verges & Slopes (1 InstancedMesh draw call!) ---
-  const tuftCoords = [];
-  const maxTufts = isLowGfx ? 90 : 380;
-  for (let i = 0; i < NUM_SAMPLES && tuftCoords.length < maxTufts; i += 2) {
-    const s = samples[i];
-    if (rand() > 0.68) continue;
+  const corridorBushes = Math.floor(counts.bush * (isForest ? 0.65 : 0.45));
+  for (let attempt = 0; attempt < corridorBushes * 8 && bushCoords.length < corridorBushes; attempt++) {
+    const s = samples[Math.floor(rand() * NUM_SAMPLES)];
     const side = rand() < 0.5 ? 1 : -1;
-    const off = barrierOffset + 1.4 + rand() * 16.0;
+    const off = 20.8 + Math.pow(rand(), 1.6) * 28.0;
     const wx = s.pos.x + s.left.x * side * off;
     const wz = s.pos.z + s.left.z * side * off;
-    if (wx > 12 && wx < 60 && wz > -110 && wz < 58) continue;
-    if (wx < -12 && wx > -50 && wz > -96 && wz < 40) continue;
-    const wy = sampleRenderedTerrainY(wx, wz) - 0.12;
-    tuftCoords.push({ x: wx, y: wy, z: wz, s: 0.78 + rand() * 1.15 });
+    if (isInBuildingPad(wx, wz)) continue;
+    if (exactMinDistUnder64(wx, wz) < 20.4) continue;
+    const wy = sampleRenderedTerrainY(wx, wz) - 0.35;
+    if (wy > 86) continue;
+    const pal = foliagePalette[Math.floor(rand() * foliagePalette.length)];
+    const jit = 0.80 + rand() * 0.28;
+    bushCoords.push({ x: wx, y: wy, z: wz, s: 0.65 + rand() * 1.45, rot: rand() * Math.PI * 2, r: pal[0] * jit, g: pal[1] * jit, b: pal[2] * jit });
   }
-  if (tuftCoords.length > 0) {
-    const tufts = new THREE.InstancedMesh(
-      buildCrossCardGeo(2.4, 1.35, 0.58),
-      new THREE.MeshBasicMaterial({ map: tuftTex, alphaTest: 0.28, side: THREE.DoubleSide }),
-      tuftCoords.length
-    );
-    const dummy = new THREE.Object3D();
-    const tint = new THREE.Color();
-    tuftCoords.forEach((tc, i) => {
-      dummy.position.set(tc.x, tc.y, tc.z);
-      dummy.scale.set(tc.s, tc.s, tc.s);
-      dummy.rotation.y = rand() * Math.PI * 2;
-      dummy.updateMatrix();
-      tufts.setMatrixAt(i, dummy.matrix);
-      const v = 0.78 + rand() * 0.24;
-      tint.setRGB(v * (isDesert ? 1.08 : 0.88), v * (isDesert ? 0.96 : 1.02), v * (isDesert ? 0.68 : 0.80));
-      tufts.setColorAt(i, tint);
+  for (let attempt = 0; attempt < (counts.bush - bushCoords.length) * 8 + 1000 && bushCoords.length < counts.bush; attempt++) {
+    let wx, wz;
+    if (groves.length > 0 && rand() < 0.55) {
+      const gv = groves[Math.floor(rand() * groves.length)];
+      const ang = rand() * Math.PI * 2;
+      const rad = gv.r * (0.4 + rand() * 0.85);
+      wx = gv.x + Math.cos(ang) * rad;
+      wz = gv.z + Math.sin(ang) * rad;
+    } else {
+      wx = trackCx + (rand() - 0.5) * (trackMaxR * 2.4 + 260);
+      wz = trackCz + (rand() - 0.5) * (trackMaxR * 2.4 + 260);
+    }
+    if (isInBuildingPad(wx, wz)) continue;
+    const d = exactMinDistUnder64(wx, wz);
+    if (d < 20.6) continue;
+    if (d >= 64 && distanceToCenterline(wx, wz) > 280) continue;
+    const wy = sampleRenderedTerrainY(wx, wz) - 0.35;
+    if (wy > 86) continue;
+    const pal = foliagePalette[Math.floor(rand() * foliagePalette.length)];
+    const jit = 0.80 + rand() * 0.28;
+    bushCoords.push({ x: wx, y: wy, z: wz, s: 0.72 + rand() * 1.60, rot: rand() * Math.PI * 2, r: pal[0] * jit, g: pal[1] * jit, b: pal[2] * jit });
+  }
+  const bushCount = addQuadrantInstanced(
+    bushCoords,
+    buildCrossCardGeo(3.9, 2.2, 0.88),
+    new THREE.MeshBasicMaterial({ map: bushTex, alphaTest: 0.36, depthWrite: true, side: THREE.DoubleSide }),
+    'roadside_bushes', 380,
+    (it, d) => d.scale.set(it.s, it.s * (0.85 + (it.rot % 0.3)), it.s),
+    (it, d) => { d.rotation.y = it.rot; },
+    (it, c) => c.setRGB(it.r * wR, it.g * wG, it.b * wB)
+  );
+
+  // --- 13. Wild Imperfect Meadow Grass Tufts along Verges (strictly behind barrier!) ---
+  const tuftCoords = [];
+  for (let attempt = 0; attempt < counts.tuft * 6 && tuftCoords.length < counts.tuft; attempt++) {
+    const s = samples[Math.floor(rand() * NUM_SAMPLES)];
+    const side = rand() < 0.5 ? 1 : -1;
+    const off = barrierOffset + 1.15 + Math.pow(rand(), 1.35) * 32.0;
+    const wx = s.pos.x + s.left.x * side * off;
+    const wz = s.pos.z + s.left.z * side * off;
+    if (isInBuildingPad(wx, wz)) continue;
+    if (exactMinDistUnder64(wx, wz) < barrierOffset + 1.0) continue;
+    const wy = sampleRenderedTerrainY(wx, wz) - 0.14;
+    const isStraw = rand() < 0.30;
+    const v = 0.72 + rand() * 0.32;
+    tuftCoords.push({
+      x: wx, y: wy, z: wz,
+      s: 0.72 + rand() * 1.25,
+      rot: rand() * Math.PI * 2,
+      r: v * (isDesert ? 1.08 : isStraw ? 1.04 : 0.78),
+      g: v * (isDesert ? 0.94 : isStraw ? 0.92 : 0.94),
+      b: v * (isDesert ? 0.64 : isStraw ? 0.56 : 0.66),
     });
-    tufts.instanceMatrix.needsUpdate = true;
-    if (tufts.instanceColor) tufts.instanceColor.needsUpdate = true;
-    tufts.name = 'roadside_grass_tufts';
-    trackGroup.add(tufts);
   }
+  const tuftCount = addQuadrantInstanced(
+    tuftCoords,
+    buildCrossCardGeo(2.4, 1.35, 0.58),
+    new THREE.MeshBasicMaterial({ map: tuftTex, alphaTest: 0.36, depthWrite: true, side: THREE.DoubleSide }),
+    'roadside_grass_tufts', 195,
+    (it, d) => d.scale.set(it.s, it.s, it.s),
+    (it, d) => { d.rotation.y = it.rot; },
+    (it, c) => c.setRGB(it.r * wR, it.g * wG, it.b * wB)
+  );
+
+  // Per-frame zero-allocation distance culling for quadrant InstancedMeshes
+  let lastLodX = Infinity, lastLodZ = Infinity;
+  function updateVegetationLOD(camX, camZ) {
+    if ((camX - lastLodX) * (camX - lastLodX) + (camZ - lastLodZ) * (camZ - lastLodZ) < 64) return;
+    lastLodX = camX; lastLodZ = camZ;
+    for (let i = 0; i < vegLodGroups.length; i++) {
+      const g = vegLodGroups[i];
+      const dx = camX - g.cx;
+      const dz = camZ - g.cz;
+      const lim = g.maxDist + g.r;
+      g.mesh.visible = (dx * dx + dz * dz) <= lim * lim;
+    }
+  }
+
+  const vegStats = {
+    nearPrimary: nearPrimaryCount,
+    nearSecondary: nearSecondaryCount,
+    nearTotal: nearPrimaryCount + nearSecondaryCount,
+    farBillboards: farBillboardCount,
+    bushes: bushCount,
+    tufts: tuftCount,
+    total: nearPrimaryCount + nearSecondaryCount + farBillboardCount + bushCount + tuftCount,
+    quadrantMeshes: vegLodGroups.length,
+    minTreeDistM: minTreeDistM === Infinity ? 0 : +minTreeDistM.toFixed(1),
+  };
 
   // Biome-specific & universal motorsport props (big screens, marshal posts, tyre stacks, pit crew, behind-fence crowd + flags, boulders, floodlights, skyscrapers, Ferris wheels, Bahrain tower, Monaco harbour/yachts/tunnel, lakes, Suzuka bridge!)
   buildBiomeAndProps({
@@ -1292,6 +1612,6 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
   scene.add(trackGroup);
   return {
     def: trackDef, curve, samples, numSamples: NUM_SAMPLES, totalLength, ds, gridSlots, barrierOffset, drsZones,
-    findClosestSample, querySurface, distanceToCenterline,
+    findClosestSample, querySurface, distanceToCenterline, updateVegetationLOD, vegStats,
   };
 }

@@ -122,14 +122,20 @@ export function buildBiomeAndProps({
   const cx = (minX + maxX) * 0.5;
   const cz = (minZ + maxZ) * 0.5;
 
-  // --- 1. Big LED Race Screens (2 iconic gantry screens per track!) ---
+  // --- 1. Big LED Race Screens (4 iconic gantry screens per track!) ---
   const screenTex = getBigScreenTex(trackDef);
   const screenMat = new THREE.MeshBasicMaterial({ map: screenTex, side: THREE.DoubleSide });
   const trussMat = new THREE.MeshLambertMaterial({ color: 0x334155 });
-  const screenIndices = [Math.round(numSamples * 0.08), Math.round(numSamples * 0.48)];
-  for (const si of screenIndices) {
+  const screenIndices = [
+    Math.round(numSamples * 0.08),
+    Math.round(numSamples * 0.28),
+    Math.round(numSamples * 0.52),
+    Math.round(numSamples * 0.78),
+  ];
+  for (let sIdx = 0; sIdx < screenIndices.length; sIdx++) {
+    const si = screenIndices[sIdx];
     const s = samples[si % numSamples];
-    const side = si === screenIndices[0] ? 1 : -1;
+    const side = sIdx % 2 === 0 ? 1 : -1;
     const base = new THREE.Vector3().copy(s.pos).addScaledVector(s.left, side * (barrierOffset + 6.5));
     const g = new THREE.Group();
     const scr = new THREE.Mesh(new THREE.PlaneGeometry(14.0, 7.2), screenMat);
@@ -145,24 +151,26 @@ export function buildBiomeAndProps({
     trackGroup.add(g);
   }
 
-  // --- 2. Marshal Posts at corner exits (1 InstancedMesh body + orange flag roof!) ---
+  // --- 2. Marshal Posts & TV Camera Towers at corners (batched InstancedMesh!) ---
   const marshalPositions = [];
-  for (let i = 16; i < numSamples; i += 52) {
+  for (let i = 16; i < numSamples; i += 38) {
     const s = samples[i];
-    if (!s.isCorner && marshalPositions.length > 0) continue;
-    const side = (i % 104 === 16) ? 1 : -1;
-    const pos = new THREE.Vector3().copy(s.pos).addScaledVector(s.left, side * (barrierOffset + 3.0));
-    marshalPositions.push({ pos, yaw: Math.atan2(s.left.x, s.left.z) });
-    if (marshalPositions.length >= 10) break;
+    if (!s.isCorner && marshalPositions.length > 2) continue;
+    const side = (i % 76 === 16) ? 1 : -1;
+    const pos = new THREE.Vector3().copy(s.pos).addScaledVector(s.left, side * (barrierOffset + 3.2));
+    if (distanceToCenterline(pos.x, pos.z) < barrierOffset + 1.8) continue;
+    marshalPositions.push({ pos, yaw: Math.atan2(s.left.x, s.left.z), isTall: marshalPositions.length % 3 === 0 });
+    if (marshalPositions.length >= (isLowGfx ? 10 : 16)) break;
   }
   if (marshalPositions.length > 0) {
     const hutInst = new THREE.InstancedMesh(new THREE.BoxGeometry(2.6, 2.5, 2.6), new THREE.MeshLambertMaterial({ color: 0xe2e8f0 }), marshalPositions.length);
-    const roofInst = new THREE.InstancedMesh(new THREE.BoxGeometry(3.0, 0.32, 3.0), new THREE.MeshLambertMaterial({ color: 0xf97316 }), marshalPositions.length);
+    const roofInst = new THREE.InstancedMesh(new THREE.BoxGeometry(3.0, 0.34, 3.0), new THREE.MeshLambertMaterial({ color: 0xf97316 }), marshalPositions.length);
     marshalPositions.forEach((mp, idx) => {
-      dummy.position.set(mp.pos.x, mp.pos.y + 1.25, mp.pos.z);
-      dummy.rotation.set(0, mp.yaw, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix();
+      const hLift = mp.isTall ? 3.2 : 1.25;
+      dummy.position.set(mp.pos.x, mp.pos.y + hLift, mp.pos.z);
+      dummy.rotation.set(0, mp.yaw, 0); dummy.scale.set(1, mp.isTall ? 2.2 : 1, 1); dummy.updateMatrix();
       hutInst.setMatrixAt(idx, dummy.matrix);
-      dummy.position.y = mp.pos.y + 2.65; dummy.updateMatrix();
+      dummy.position.y = mp.pos.y + (mp.isTall ? 6.1 : 2.65); dummy.scale.set(1, 1, 1); dummy.updateMatrix();
       roofInst.setMatrixAt(idx, dummy.matrix);
     });
     hutInst.instanceMatrix.needsUpdate = true;
@@ -178,7 +186,7 @@ export function buildBiomeAndProps({
     const side = s.curvature >= 0 ? -1 : 1; // outside of corner
     const p = new THREE.Vector3().copy(s.pos).addScaledVector(s.left, side * (barrierOffset + 0.15));
     tyreMats.push({ x: p.x, y: p.y + 0.58, z: p.z, red: (i / 4) % 2 === 0 });
-    if (tyreMats.length >= 96) break;
+    if (tyreMats.length >= 120) break;
   }
   if (tyreMats.length > 0) {
     const tyreGeo = new THREE.CylinderGeometry(0.62, 0.62, 1.15, 8);
@@ -195,17 +203,17 @@ export function buildBiomeAndProps({
     trackGroup.add(tyreInst);
   }
 
-  // --- 4. Pit Crew Figures along the pit building apron (instanced, zero FPS cost!) ---
+  // --- 4. Pit Crew Figures & Team Hospitality Motorhomes along Pit Apron (instanced!) ---
   {
-    const crewCount = isLowGfx ? 14 : 28;
+    const crewCount = isLowGfx ? 24 : 48;
     const bodyGeo = new THREE.CylinderGeometry(0.24, 0.28, 1.35, 6);
     const headGeo = new THREE.SphereGeometry(0.22, 6, 5);
     const crewBody = new THREE.InstancedMesh(bodyGeo, new THREE.MeshLambertMaterial({ color: 0xffffff }), crewCount);
     const crewHead = new THREE.InstancedMesh(headGeo, new THREE.MeshLambertMaterial({ color: 0xf8fafc }), crewCount);
-    const teamCols = [0xe62b2d, 0xea580c, 0x06b6d4, 0x1d4ed8, 0x065f46, 0xfacc15];
+    const teamCols = [0xe62b2d, 0xea580c, 0x06b6d4, 0x1d4ed8, 0x065f46, 0xfacc15, 0xec4899, 0x7c3aed];
     for (let i = 0; i < crewCount; i++) {
-      const z = -76 + (i / crewCount) * 86;
-      const x = -22.2 + (i % 3) * 0.9;
+      const z = -82 + (i / crewCount) * 96;
+      const x = -21.8 - (i % 4) * 0.72;
       dummy.position.set(x, 0.68, z); dummy.rotation.set(0, 0, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix();
       crewBody.setMatrixAt(i, dummy.matrix);
       tint.setHex(teamCols[i % teamCols.length]);
@@ -217,34 +225,90 @@ export function buildBiomeAndProps({
     if (crewBody.instanceColor) crewBody.instanceColor.needsUpdate = true;
     crewHead.instanceMatrix.needsUpdate = true;
     trackGroup.add(crewBody, crewHead);
+
+    // Paddock team hospitality motorhomes strictly behind pit building (x = -46..-39, zero road overlap!)
+    if (!isLowGfx) {
+      const mhCount = 6;
+      const mhInst = new THREE.InstancedMesh(new THREE.BoxGeometry(8.5, 5.2, 13.5), new THREE.MeshLambertMaterial({ color: 0xf1f5f9 }), mhCount);
+      const mhRoof = new THREE.InstancedMesh(new THREE.BoxGeometry(8.9, 0.55, 13.9), new THREE.MeshLambertMaterial({ color: 0xffffff }), mhCount);
+      for (let i = 0; i < mhCount; i++) {
+        const mz = -78 + i * 17.5;
+        const mx = -44.0;
+        if (distanceToCenterline(mx, mz) < 26) continue;
+        dummy.position.set(mx, 2.6, mz); dummy.rotation.set(0, 0, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix();
+        mhInst.setMatrixAt(i, dummy.matrix);
+        dummy.position.set(mx, 5.45, mz); dummy.updateMatrix();
+        mhRoof.setMatrixAt(i, dummy.matrix);
+        tint.setHex(teamCols[i % teamCols.length]);
+        mhRoof.setColorAt(i, tint);
+      }
+      mhInst.instanceMatrix.needsUpdate = true;
+      mhRoof.instanceMatrix.needsUpdate = true;
+      if (mhRoof.instanceColor) mhRoof.instanceColor.needsUpdate = true;
+      trackGroup.add(mhInst, mhRoof);
+    }
   }
 
-  // --- 5. Behind-Fence Corner Spectators + Fluttering Country Flag Poles ---
+  // --- 5. 18 Batched Tiered Corner Grandstands (2K photo crowd + canopy roofs + 24+ fluttering flags!) ---
   {
-    const crowdStripGeo = new THREE.PlaneGeometry(24, 3.8);
-    const crowdStripMat = new THREE.MeshBasicMaterial({ map: crowdTex, side: THREE.DoubleSide });
-    const flagTex = getFlagBannerTex(trackDef);
-    const flagGeo = new THREE.PlaneGeometry(2.6, 1.3);
-    const flagMat = new THREE.MeshBasicMaterial({ map: flagTex, side: THREE.DoubleSide });
-    const poleGeo = new THREE.CylinderGeometry(0.06, 0.08, 6.2, 5);
-    const poles = [];
-    const flags = [];
-    let standsPlaced = 0;
-    for (let i = 36; i < numSamples; i += 48) {
+    const standSpots = [];
+    const maxStands = isLowGfx ? 8 : 18;
+    const step = Math.max(24, Math.floor(numSamples / (maxStands + 3)));
+    for (let i = 42; i < numSamples - 24 && standSpots.length < maxStands; i += step) {
       const s = samples[i];
-      const side = (standsPlaced % 2 === 0) ? 1 : -1;
-      const bp = new THREE.Vector3().copy(s.pos).addScaledVector(s.left, side * (barrierOffset + 5.2));
-      if (distanceToCenterline(bp.x, bp.z) < barrierOffset + 3.2) continue;
-      const sm = new THREE.Mesh(crowdStripGeo, crowdStripMat);
-      sm.position.set(bp.x, bp.y + 1.9, bp.z);
-      sm.lookAt(s.pos.x, s.pos.y + 1.9, s.pos.z);
-      trackGroup.add(sm);
-      poles.push({ x: bp.x + s.flatTan.x * 9, y: bp.y + 3.1, z: bp.z + s.flatTan.z * 9 });
-      flags.push({ x: bp.x + s.flatTan.x * 9 + 1.3, y: bp.y + 5.5, z: bp.z + s.flatTan.z * 9 });
-      standsPlaced++;
-      if (standsPlaced >= (isLowGfx ? 5 : 8)) break;
+      const side = (standSpots.length % 2 === 0) ? 1 : -1;
+      const bp = new THREE.Vector3().copy(s.pos).addScaledVector(s.left, side * (barrierOffset + 6.8));
+      if (distanceToCenterline(bp.x, bp.z) < barrierOffset + 4.4) continue;
+      standSpots.push({ x: bp.x, y: bp.y, z: bp.z, tx: s.pos.x, tz: s.pos.z, tanX: s.flatTan.x, tanZ: s.flatTan.z });
     }
-    if (poles.length > 0) {
+    if (standSpots.length > 0) {
+      const nS = standSpots.length;
+      const crowdStripGeo = new THREE.PlaneGeometry(34, 6.2);
+      const crowdStripMat = new THREE.MeshBasicMaterial({ map: crowdTex, side: THREE.DoubleSide });
+      const baseGeo = new THREE.BoxGeometry(34.6, 2.2, 5.2);
+      const roofGeo = new THREE.BoxGeometry(35.4, 0.45, 7.6);
+      const baseInst = new THREE.InstancedMesh(baseGeo, new THREE.MeshLambertMaterial({ color: trackDef.theme?.stand ?? 0x475569 }), nS);
+      const crowdInst = new THREE.InstancedMesh(crowdStripGeo, crowdStripMat, nS);
+      const roofInst = new THREE.InstancedMesh(roofGeo, new THREE.MeshLambertMaterial({ color: trackDef.theme?.roof ?? 0xe2e8f0 }), nS);
+
+      const poles = [];
+      const flags = [];
+      const lookObj = new THREE.Object3D();
+      standSpots.forEach((sp, idx) => {
+        lookObj.position.set(sp.x, sp.y + 4.4, sp.z);
+        lookObj.lookAt(sp.tx, sp.y + 2.2, sp.tz);
+        lookObj.rotateX(-0.24);
+        lookObj.scale.set(1, 1, 1);
+        lookObj.updateMatrix();
+        crowdInst.setMatrixAt(idx, lookObj.matrix);
+
+        lookObj.position.set(sp.x, sp.y + 1.1, sp.z);
+        lookObj.lookAt(sp.tx, sp.y + 1.1, sp.tz);
+        lookObj.updateMatrix();
+        baseInst.setMatrixAt(idx, lookObj.matrix);
+
+        lookObj.position.set(sp.x, sp.y + 7.6, sp.z);
+        lookObj.lookAt(sp.tx, sp.y + 7.6, sp.tz);
+        lookObj.updateMatrix();
+        roofInst.setMatrixAt(idx, lookObj.matrix);
+
+        // Two fluttering flags per grandstand wing!
+        poles.push({ x: sp.x + sp.tanX * 15, y: sp.y + 5.2, z: sp.z + sp.tanZ * 15 });
+        flags.push({ x: sp.x + sp.tanX * 15 + 1.3, y: sp.y + 7.9, z: sp.z + sp.tanZ * 15 });
+        if (!isLowGfx && idx % 2 === 0) {
+          poles.push({ x: sp.x - sp.tanX * 15, y: sp.y + 5.2, z: sp.z - sp.tanZ * 15 });
+          flags.push({ x: sp.x - sp.tanX * 15 + 1.3, y: sp.y + 7.9, z: sp.z - sp.tanZ * 15 });
+        }
+      });
+      baseInst.instanceMatrix.needsUpdate = true;
+      crowdInst.instanceMatrix.needsUpdate = true;
+      roofInst.instanceMatrix.needsUpdate = true;
+      trackGroup.add(baseInst, crowdInst, roofInst);
+
+      const flagTex = getFlagBannerTex(trackDef);
+      const flagGeo = new THREE.PlaneGeometry(2.8, 1.4);
+      const flagMat = new THREE.MeshBasicMaterial({ map: flagTex, side: THREE.DoubleSide });
+      const poleGeo = new THREE.CylinderGeometry(0.06, 0.08, 6.8, 5);
       const pInst = new THREE.InstancedMesh(poleGeo, trussMat, poles.length);
       const fInst = new THREE.InstancedMesh(flagGeo, flagMat, flags.length);
       poles.forEach((p, idx) => {
@@ -252,7 +316,7 @@ export function buildBiomeAndProps({
         pInst.setMatrixAt(idx, dummy.matrix);
       });
       flags.forEach((f, idx) => {
-        dummy.position.set(f.x, f.y, f.z); dummy.rotation.set(0, idx * 0.6, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix();
+        dummy.position.set(f.x, f.y, f.z); dummy.rotation.set(0, idx * 0.5, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix();
         fInst.setMatrixAt(idx, dummy.matrix);
       });
       pInst.instanceMatrix.needsUpdate = true;

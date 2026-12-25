@@ -106,6 +106,91 @@ export function buildTrackLandmark({ trackGroup, trackDef, samples, numSamples, 
     trackGroup.add(g);
   }
 
+  // Secondary authentic architectural silhouettes (zero road intrusion via safeSpot >= 56m!)
+  {
+    const darkMat = new THREE.MeshLambertMaterial({ color: 0x1e293b });
+    const glassAccent = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+    // Universal Race Control / TV Broadcast Timing Tower
+    const tcSpot = safeSpot(-52, 82, 54);
+    const tc = new THREE.Group();
+    const tcBase = new THREE.Mesh(new THREE.BoxGeometry(10, 26, 10), steelMat);
+    tcBase.position.y = 13;
+    const tcDeck = new THREE.Mesh(new THREE.BoxGeometry(14, 5, 14), whiteMat);
+    tcDeck.position.y = 26;
+    const tcGlass = new THREE.Mesh(new THREE.BoxGeometry(14.3, 2.4, 14.3), darkMat);
+    tcGlass.position.y = 26.2;
+    tc.add(tcBase, tcDeck, tcGlass);
+    tc.position.set(tcSpot.x, 0, tcSpot.z);
+    trackGroup.add(tc);
+
+    // Extra circuit-specific secondary icons
+    if (id === 'spa') {
+      const chSpot = safeSpot(78, 128, 56);
+      const chalet = new THREE.Mesh(new THREE.BoxGeometry(26, 10, 14), new THREE.MeshLambertMaterial({ color: 0x6b4423 }));
+      chalet.position.set(chSpot.x, 12, chSpot.z);
+      const roof = new THREE.Mesh(new THREE.ConeGeometry(16, 8, 4), new THREE.MeshLambertMaterial({ color: 0x3b2f2f }));
+      roof.rotation.y = Math.PI * 0.25; roof.position.set(chSpot.x, 20, chSpot.z);
+      trackGroup.add(chalet, roof);
+    } else if (id === 'monza') {
+      const vrSpot = safeSpot(-82, 165, 58);
+      const villa = new THREE.Mesh(new THREE.BoxGeometry(46, 16, 18), new THREE.MeshLambertMaterial({ color: 0xf5ecd7 }));
+      villa.position.set(vrSpot.x, 8, vrSpot.z);
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(48, 3.5, 20), new THREE.MeshLambertMaterial({ color: 0xb45309 }));
+      roof.position.set(vrSpot.x, 17.5, vrSpot.z);
+      trackGroup.add(villa, roof);
+    } else if (id === 'singapore') {
+      const esSpot = safeSpot(-88, 140, 58);
+      for (const ox of [-16, 16]) {
+        const dome = new THREE.Mesh(new THREE.SphereGeometry(14, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), new THREE.MeshLambertMaterial({ color: 0xcbd5e1 }));
+        dome.scale.set(1.2, 0.72, 1.0);
+        dome.position.set(esSpot.x + ox, 1, esSpot.z);
+        trackGroup.add(dome);
+      }
+    } else if (id === 'monaco') {
+      const lhSpot = safeSpot(125, -40, 58);
+      const lh = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 3.2, 22, 10), whiteMat);
+      lh.position.set(lhSpot.x, 11, lhSpot.z);
+      const cap = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.6, 4, 10), new THREE.MeshBasicMaterial({ color: 0xdc2626 }));
+      cap.position.set(lhSpot.x, 22, lhSpot.z);
+      trackGroup.add(lh, cap);
+    } else if (id === 'silverstone') {
+      for (let h = 0; h < 2; h++) {
+        const hs = safeSpot(-92 - h * 46, 130 + h * 18, 58);
+        const hg = new THREE.Mesh(new THREE.CylinderGeometry(18, 18, 42, 12, 1, false, 0, Math.PI), steelMat);
+        hg.rotation.z = Math.PI / 2; hg.rotation.y = Math.PI / 2;
+        hg.position.set(hs.x, 0, hs.z);
+        trackGroup.add(hg);
+      }
+    } else if (id === 'lasvegas') {
+      const px = safeSpot(-92, 175, 58);
+      const pyr = new THREE.Mesh(new THREE.ConeGeometry(34, 48, 4), new THREE.MeshLambertMaterial({ color: 0x0f172a }));
+      pyr.rotation.y = Math.PI * 0.25; pyr.position.set(px.x, 24, px.z);
+      const beam = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 4.5, 190, 8), new THREE.MeshBasicMaterial({ color: 0xe0f2fe, transparent: true, opacity: 0.35 }));
+      beam.position.set(px.x, 110, px.z);
+      trackGroup.add(pyr, beam);
+    } else if (id === 'suzuka') {
+      const cs = safeSpot(-85, 170, 58);
+      const loop = new THREE.Mesh(new THREE.TorusGeometry(22, 1.4, 6, 24), new THREE.MeshBasicMaterial({ color: 0xf97316 }));
+      loop.position.set(cs.x, 24, cs.z);
+      trackGroup.add(loop);
+    } else if (id === 'bahrain') {
+      const vs = safeSpot(-84, 155, 58);
+      const pav = new THREE.Mesh(new THREE.BoxGeometry(36, 12, 16), new THREE.MeshLambertMaterial({ color: 0xf4e8d2 }));
+      pav.position.set(vs.x, 6, vs.z);
+      const trim = new THREE.Mesh(new THREE.BoxGeometry(38, 1.6, 18), new THREE.MeshBasicMaterial({ color: 0xd97706 }));
+      trim.position.set(vs.x, 12.5, vs.z);
+      trackGroup.add(pav, trim);
+    } else {
+      // Distant hospitality exhibition pavilion for all other circuits
+      const ps = safeSpot(84, -95, 58);
+      const pav = new THREE.Mesh(new THREE.BoxGeometry(28, 11, 14), whiteMat);
+      pav.position.set(ps.x, 5.5, ps.z);
+      const strip = new THREE.Mesh(new THREE.BoxGeometry(29, 1.4, 14.5), glassAccent);
+      strip.position.set(ps.x, 9.2, ps.z);
+      trackGroup.add(pav, strip);
+    }
+  }
+
   // 1. SINGAPORE — Marina Bay Sands (3 iconic towers + curved SkyPark boat!) + purple Flyer right in front!
   if (id === 'singapore') {
     const spot = safeSpot(62, 165, 48);

@@ -510,16 +510,20 @@ export async function createF1CarRig(driverCfg, url, isLowGfx = false, isWet = f
     hub: isLowGfx
       ? new THREE.MeshLambertMaterial({ color: 0x465264 })
       : new THREE.MeshStandardMaterial({ color: 0x627084, metalness: 0.85, roughness: 0.24, envMapIntensity: 1.15 }),
-    paint: isLowGfx
-      ? new THREE.MeshPhongMaterial({ color: 0x0d1015, specular: isWet ? 0x1c232d : 0x3a4454, shininess: isWet ? 28 : 52 })
-      : new THREE.MeshPhysicalMaterial({
-          color: 0x0a0c10,
-          metalness: isWet ? 0.05 : 0.10,
-          roughness: isWet ? 0.34 : 0.28,
-          clearcoat: isWet ? 0.22 : 0.42,
-          clearcoatRoughness: isWet ? 0.26 : 0.18,
-          envMapIntensity: isWet ? 0.18 : 0.38,
-        }),
+    paint: (() => {
+      const isStealthBlack = driverCfg.paint === 0x161a22 || driverCfg.paint === 0x0f1216;
+      const bodyHex = driverCfg.paint === 0x161a22 ? 0x0a0c10 : driverCfg.paint;
+      return isLowGfx
+        ? new THREE.MeshPhongMaterial({ color: bodyHex, specular: isWet ? 0x1c232d : 0x3a4454, shininess: isWet ? 28 : 52 })
+        : new THREE.MeshPhysicalMaterial({
+            color: bodyHex,
+            metalness: isStealthBlack ? (isWet ? 0.05 : 0.10) : (isWet ? 0.12 : 0.24),
+            roughness: isStealthBlack ? (isWet ? 0.34 : 0.28) : (isWet ? 0.28 : 0.22),
+            clearcoat: isStealthBlack ? (isWet ? 0.22 : 0.42) : (isWet ? 0.42 : 0.85),
+            clearcoatRoughness: isWet ? 0.22 : 0.12,
+            envMapIntensity: isStealthBlack ? (isWet ? 0.18 : 0.38) : (isWet ? 0.42 : 0.78),
+          });
+    })(),
   };
 
   function customizeMaterial(orig) {

@@ -1,15 +1,35 @@
-# LUMIERE — Mobile F1 Racing Game (24-Track Identity & Dense Forest Build)
+# LUMIERE — Mobile F1 Racing Game (HD Content & 24-Track Build)
 
-A mobile F1 racing game built with **Vite**, **Three.js**, **24 distinct Formula 1 Grand Prix circuits** (unique colours, themes, and 3D hero landmarks), **11,300+ instanced forest/park vegetation with billboard LODs & imperfect patchy grass**, **5 weather conditions (including Night)**, **Poly Haven CC0 HDRIs + PBR maps**, **pro third-person chase camera**, **ghost AI overtaking**, **fair DRS**, and an offline **Android WebView APK**.
+A mobile F1 racing game built with **Vite**, **Three.js**, **24 distinct Formula 1 Grand Prix circuits**, **2K PBR photo textures & 2.5K sky domes**, **17 real stereo 44.1 kHz per-gear WAV audio assets**, **12 selectable player liveries**, **16-car fair grid**, **14,500+ instanced forest/park vegetation with billboard LODs**, **18 batched tiered crowd grandstands**, **5 weather conditions (including Night)**, **Poly Haven CC0 HDRIs**, **pro chase camera**, **ghost AI overtaking**, **fair DRS**, and an offline **Android WebView APK**.
 
-> **Direct APK Download (`lumiere-forest-debug.apk`, 13 MB):**
-> https://github.com/snortrushofficial-sketch/lumiere-f1/raw/main/releases/lumiere-forest-debug.apk
+> **Direct APK Download (`lumiere-hd-debug.apk`, 61 MB — 100% real assets, zero padding):**
+> https://github.com/snortrushofficial-sketch/lumiere-f1/raw/main/releases/lumiere-hd-debug.apk
 >
-> *(Only the latest two APKs are kept in `releases/`: `lumiere-identity-debug.apk` and `lumiere-forest-debug.apk`. `dist/` and future `releases/*.apk` are gitignored.)*
+> *(Only the latest two APKs are kept in `releases/`: `lumiere-forest-debug.apk` and `lumiere-hd-debug.apk`. `dist/` and future `releases/*.apk` are gitignored.)*
 
 ---
 
-## What Changed in `lumiere-forest-debug.apk` (Vegetation Density Pass)
+## What Changed in `lumiere-hd-debug.apk` (61 MB Real-Content Pass)
+- **2K Seamless PBR Photo Textures (`public/textures/` — 46 MB, up from 5.7 MB):**
+  - 13 freshly generated photorealistic textures processed with `scripts/process_hd_textures.py` into seamless `2048×2048` albedos + Sobel-derived `1024–1536` normal/roughness maps: `asphalt_rich`, `grass_diff`/`rich`/`coastal`/`tuscan`, `hill_rock_diff`, `sand_desert`, `concrete_diff`, `city_facade`, `crowd_real` (`2048×1152`), `pit_real` (`2048×1152`), bevelled rubber-scuffed `kerb_red_yellow` & `kerb_worn` (`1024×1536`), and `2560×1440` sky domes (`sunny`, `cloudy`, `rain`, `sunset`, `night`).
+  - Cleaned & upscaled all 6 alpha-cutout foliage PNGs (`1024×1024` pine/oak/cypress, `768×960` palm, `1024×512` bush, `768×768` grass tuft), stripping border specks and dark mipmap halos.
+- **17 Real Stereo 44.1 kHz WAV Audio Assets (`public/audio/` — 9.0 MB, `scripts/build_engine_audio.py`):**
+  - `idle.wav` + **8 distinct per-gear V6 turbo-hybrid loops (`gear_1.wav`–`gear_8.wav`)** with crossfaded `playbackRate` RPM tracking in `src/audio.js`.
+  - `upshift_pop.wav` (ignition-cut crack), `downshift_blip.wav` (rev-match throttle blip), `drs_open.wav`/`drs_close.wav` (pneumatic actuator), `tyre_screech.wav`, `gravel_rumble.wav`, `wind_rush.wav`, and `crowd_ambience.wav` (heard near start/finish).
+  - Clean fallback oscillator synth remains active only while WAV buffers decode on first unlock.
+- **12 Selectable Car Liveries & 16-Car Fair Grid (`src/config.js`, `src/carModel.js`, `index.html`):**
+  - Compact swatch picker in **Race Setup** (saved to `localStorage`): *LUMIERE Carbon, Scuderia Rosso, Papaya Speed, Silver Arrow, Racing Navy, Emerald Works, Gulf Heritage, Rising Sun, Stealth Gold, Alpine Cobalt, Monza Azzurro, Midnight Amethyst*.
+  - Fixed player paint override so every non-black livery renders true-color clearcoat while `LUMIERE Carbon` stays deep non-chrome black in Rain/Night.
+  - Expanded grid from 12 → **16 cars** (`1` player + `15` fair AI sharing identical `315 / 337 km/h` caps).
+- **More Trees, Crowd & Secondary Landmarks (`src/track.js`, `src/trackProps.js`, `src/trackLandmarks.js`):**
+  - **14,534–14,586** instanced vegetation elements on forest/park tracks (`2,800` near cross-card trees, `~5,500` 2-tri far billboards, `~3,500` bushes, `~2,800` wild tufts) with 4-quadrant frustum & distance culling.
+  - **18 batched tiered corner grandstands** (2K crowd photo + base + canopy roof, local-space tilt fixed!), **4 big LED race screens**, **16 marshal/TV towers**, **48 pit crew figures**, **6 paddock hospitality motorhomes**, and **24+ flags**.
+  - Secondary iconic silhouettes safely off-road (`>= 54 m`): Race Control tower on every track plus Spa chalet, Monza Villa Reale, Singapore Esplanade domes, Monaco lighthouse, Silverstone hangars, Las Vegas Luxor pyramid + beam, Suzuka roller-coaster loop, Bahrain paddock pavilion.
+- **Verified (`960×432`, Headless Chromium SwiftShader):** `0` console/page errors, `17/17` WAV audio assets served, clean full laps on Spa (`40.98 s`), Monza (`37.63 s`), Suzuka (`56.12 s`), Silverstone (`44.75 s`), Monaco (`38.82 s`), Bahrain (`46.93 s`), Singapore (`48.47 s`), Las Vegas (`35.0 s`). Mid-lap draw calls stayed **`130–140`** (`195k–217k` tris); SwiftShader CPU FPS **`20–22`**.
+
+---
+
+## Previous Build: `lumiere-forest-debug.apk` (Vegetation Density Pass)
 - **11,286–11,338 instanced trees, bushes & wild grass tufts** on forest/park tracks (`spa`, `monza`, `suzuka`, `silverstone`) in Standard mode (`3,740` in Low GFX):
   - **2,200 near multi-species cross-card trees** tightly lining both sides of the barriers (`minDist = 23.5–23.8 m`, zero road intrusions; pine+oak on Spa/Suzuka, oak+cypress on Monza, oak+pine on Silverstone).
   - **4,190–4,208 far canopy LOD billboards** (single-quad **2 triangles each**!) carpeting distant slopes and hills (`54–475 m`).
@@ -59,5 +79,5 @@ A mobile F1 racing game built with **Vite**, **Three.js**, **24 distinct Formula
 npm install
 npm run dev
 npm run build
-./android/build-apk.sh releases/lumiere-forest-debug.apk
+./android/build-apk.sh releases/lumiere-hd-debug.apk
 ```

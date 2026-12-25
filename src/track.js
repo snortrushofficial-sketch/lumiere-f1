@@ -942,12 +942,13 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
   const gridSideGeo = new THREE.PlaneGeometry(0.14, 1.35);
   gridSideGeo.rotateX(-Math.PI / 2);
   const gridMat = new THREE.MeshBasicMaterial({ color: 0xf8fafc, polygonOffset: true, polygonOffsetFactor: -2 });
-  const gridInst = new THREE.InstancedMesh(gridBarGeo, gridMat, 12);
-  const gridSidesInst = new THREE.InstancedMesh(gridSideGeo, gridMat, 24);
+  const GRID_COUNT = 16;
+  const gridInst = new THREE.InstancedMesh(gridBarGeo, gridMat, GRID_COUNT);
+  const gridSidesInst = new THREE.InstancedMesh(gridSideGeo, gridMat, GRID_COUNT * 2);
   const gDummy = new THREE.Object3D();
-  for (let i = 0; i < 12; i++) {
+  for (let i = 0; i < GRID_COUNT; i++) {
     const gx = i % 2 === 0 ? -3.3 : 3.3;
-    const gz = -10 - i * 8.0; // P1 at z=-10 .. P12 at z=-98 (fits straight on all 3 tracks!)
+    const gz = -10 - i * 6.4; // P1 at z=-10 .. P16 at z=-106 (fits straight on all 24 circuits!)
     gridSlots.push({ x: gx, z: gz, yaw: 0 });
     gDummy.position.set(gx, 0.028, gz + 2.8);
     gDummy.updateMatrix();
@@ -1373,16 +1374,16 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
     return total;
   }
 
-  // Target counts: 11,600+ on forest/old_park (Spa, Monza, Suzuka, Silverstone)!
+  // Target counts: 15,000 on forest/old_park (Spa, Monza, Suzuka, Silverstone)!
   const counts = isLowGfx
-    ? isForest ? { near1: 480, near2: 260, far: 1500, bush: 850, tuft: 650 }
-      : isParkOrHills ? { near1: 280, near2: 140, far: 720, bush: 480, tuft: 420 }
-      : { near1: 90, near2: 0, far: 80, bush: 90, tuft: 70 }
-    : isForest ? { near1: 1400, near2: 800, far: 4400, bush: 2800, tuft: 2200 }
-      : isParkOrHills ? { near1: 850, near2: 450, far: 2200, bush: 1600, tuft: 1400 }
-      : isMonaco ? { near1: 240, near2: 0, far: 200, bush: 180, tuft: 140 }
-      : isStreetNight ? { near1: 180, near2: 0, far: 120, bush: 140, tuft: 80 }
-      : { near1: 160, near2: 0, far: 90, bush: 140, tuft: 120 }; // desert
+    ? isForest ? { near1: 580, near2: 320, far: 1850, bush: 1050, tuft: 780 }
+      : isParkOrHills ? { near1: 340, near2: 180, far: 860, bush: 560, tuft: 480 }
+      : { near1: 110, near2: 0, far: 100, bush: 110, tuft: 90 }
+    : isForest ? { near1: 1800, near2: 1000, far: 5800, bush: 3600, tuft: 2800 }
+      : isParkOrHills ? { near1: 1100, near2: 600, far: 3100, bush: 2200, tuft: 2000 }
+      : isMonaco ? { near1: 320, near2: 0, far: 280, bush: 240, tuft: 180 }
+      : isStreetNight ? { near1: 240, near2: 0, far: 160, bush: 180, tuft: 100 }
+      : { near1: 220, near2: 0, far: 140, bush: 180, tuft: 160 }; // desert
 
   // Seed 44 organic grove clusters around the circuit & rolling hills
   const groves = [];

@@ -3,7 +3,7 @@ import { RGBELoader } from 'three/examples/jsm/loaders/RGBELoader.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
-import { CAR_SPEC, DRIVERS, LAP_OPTIONS, RACE_LAPS, TRACKS, WEATHERS, speedToGear } from './config.js';
+import { CAR_SPEC, DRIVERS, PLAYER_LIVERIES, LAP_OPTIONS, RACE_LAPS, TRACKS, WEATHERS, speedToGear } from './config.js';
 import { buildTrack } from './track.js';
 import { createF1CarRig, createInstancedAIFleet } from './carModel.js';
 import { createCarState, resetCarToGrid, stepCarPhysics, resolveCarCollisions, updateGhostOpacity, tryActivateDrs, getCarVectors } from './physics.js';
@@ -98,9 +98,44 @@ let raceLaps = (() => {
   } catch {}
   return RACE_LAPS;
 })();
+let selectedLiveryId = (() => {
+  const qp = urlParams.get('livery');
+  if (qp && PLAYER_LIVERIES.some((l) => l.id === qp)) return qp;
+  try {
+    const sv = localStorage.getItem('lumiere_livery');
+    if (sv && PLAYER_LIVERIES.some((l) => l.id === sv)) return sv;
+  } catch {}
+  return PLAYER_LIVERIES[0].id;
+})();
 
 function getTrackDef() { return TRACKS.find((t) => t.id === selectedTrackId) || TRACKS[0]; }
 function getWeatherDef() { return WEATHERS.find((w) => w.id === selectedWeatherId) || WEATHERS[0]; }
+function getPlayerLivery() { return PLAYER_LIVERIES.find((l) => l.id === selectedLiveryId) || PLAYER_LIVERIES[0]; }
+function getResolvedPlayerCfg() {
+  const base = DRIVERS.find((d) => d.isPlayer);
+  const liv = getPlayerLivery();
+  return { ...base, paint: liv.paint, accent: liv.accent, wing: liv.wing, secondary: liv.secondary, suit: liv.suit, glove: liv.glove };
+}
+const liveryRowEl = document.getElementById('livery-row');
+const setupLiveryNameEl = document.getElementById('setup-livery-name');
+function renderLiveryChips() {
+  if (!liveryRowEl) return;
+  const toHex = (n) => `#${n.toString(16).padStart(6, '0')}`;
+  liveryRowEl.innerHTML = PLAYER_LIVERIES.map((l) =>
+    `<button type="button" class="livery-chip${l.id === selectedLiveryId ? ' active' : ''}" data-livery="${l.id}" title="${l.name}" aria-label="${l.name}">` +
+    `<span style="background:${toHex(l.paint)}"></span><span style="background:${toHex(l.accent)}"></span><span style="background:${toHex(l.secondary)}"></span></button>`
+  ).join('');
+  if (setupLiveryNameEl) setupLiveryNameEl.textContent = getPlayerLivery().name;
+  liveryRowEl.querySelectorAll('.livery-chip').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      selectedLiveryId = btn.dataset.livery;
+      try { localStorage.setItem('lumiere_livery', selectedLiveryId); } catch {}
+      renderLiveryChips();
+      buildWorld();
+    });
+  });
+}
+renderLiveryChips();
 
 let steerSensitivity = (() => {
   try {
@@ -708,12 +743,12 @@ async function buildWorld() {
   initMinimap(track);
   buildWeatherParticles();
   loadingFill.style.width = '48%';
-  loadingStatus.textContent = 'Loading F1 grid (12 cars)…';
+  loadingStatus.textContent = `Loading F1 grid (${DRIVERS.length} cars)…`;
 
   const sp = wDef.sunPos;
   sunLight.position.set(sp[0], sp[1], sp[2]);
 
-  const playerCfg = DRIVERS.find((d) => d.isPlayer);
+  const playerCfg = getResolvedPlayerCfg();
   const aiConfigs = DRIVERS.filter((d) => !d.isPlayer);
   const playerUrl = isLowGfx ? '/models/rb22_low.glb' : '/models/rb22.glb';
 
@@ -1429,7 +1464,8 @@ function tick(now) {
       if (prevPlayerDrs && !ps.drsActive) audio.playDrsBeep(false);
       prevPlayerDrs = Boolean(ps.drsActive);
       playerEntry.rig.syncVisuals(ps, cameraMode, true, isSunset);
-      audio.update(ps.speed, ps.throttle, raceActive, ps.yawRate || 0, ps.surface, wDef.isWet, speedToGear(ps.speed), ps.drsActive);
+      const nearGrandstand = ps.progress < 0.08 || ps.progress > 0.90;
+      audio.update(ps.speed, ps.throttle, raceActive, ps.yawRate || 0, ps.surface, wDef.isWet, speedToGear(ps.speed), ps.drsActive, nearGrandstand);
       if (ps.finished && mode === 'racing') showFinish();
     }
     if (aiFleet) aiFleet.syncFleet(aiStates, isSunset);
@@ -1509,6 +1545,16 @@ window.__LUMIERE__ = {
   },
   getTrackId: () => selectedTrackId,
   getWeatherId: () => selectedWeatherId,
+  getLiveryId: () => selectedLiveryId,
+  getAudioStatus: () => ({ ready: audio.ready, samplesLoaded: audio.samplesLoaded, bufferCount: Object.keys(audio.buffers).length }),
+  setLivery: async (id) => {
+    if (PLAYER_LIVERIES.some((l) => l.id === id)) {
+      selectedLiveryId = id;
+      try { localStorage.setItem('lumiere_livery', id); } catch {}
+      renderLiveryChips();
+      await buildWorld();
+    }
+  },
   setTrack: async (id) => {
     if (TRACKS.some((t) => t.id === id)) {
       selectedTrackId = id;

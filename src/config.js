@@ -164,76 +164,105 @@ function aiProfile(lineOffset, cornerConfidence, brakeEarlyFactor, throttleRate,
   };
 }
 
+// 12 Selectable Authentic Player Liveries (default: LUMIERE Carbon black + crimson line)
+export const PLAYER_LIVERIES = [
+  { id: 'lumiere', name: 'LUMIERE Carbon', paint: 0x161a22, accent: 0xe62b2d, wing: 0xe62b2d, secondary: 0xf1f5f9, suit: 0x11161d, glove: 0xe62b2d },
+  { id: 'rosso', name: 'Scuderia Rosso', paint: 0xc81e1e, accent: 0xf8fafc, wing: 0x111827, secondary: 0xfacc15, suit: 0x991b1b, glove: 0xfacc15 },
+  { id: 'papaya', name: 'Papaya Speed', paint: 0xea580c, accent: 0x0f172a, wing: 0x1e293b, secondary: 0x38bdf8, suit: 0xc2410c, glove: 0x0f172a },
+  { id: 'silver', name: 'Silver Arrow', paint: 0xcbd5e1, accent: 0x06b6d4, wing: 0x0f172a, secondary: 0x111827, suit: 0x334155, glove: 0x06b6d4 },
+  { id: 'navy', name: 'Racing Navy', paint: 0x1d4ed8, accent: 0xfacc15, wing: 0x0f172a, secondary: 0xef4444, suit: 0x1e3a8a, glove: 0xfacc15 },
+  { id: 'emerald', name: 'Emerald Works', paint: 0x065f46, accent: 0xa3e635, wing: 0x0f172a, secondary: 0xe2e8f0, suit: 0x064e3b, glove: 0xa3e635 },
+  { id: 'gulf', name: 'Gulf Heritage', paint: 0x38bdf8, accent: 0xf97316, wing: 0x0f172a, secondary: 0xf8fafc, suit: 0x0369a1, glove: 0xf97316 },
+  { id: 'rising', name: 'Rising Sun', paint: 0xf1f5f9, accent: 0xdc2626, wing: 0x1e293b, secondary: 0x0f172a, suit: 0xe2e8f0, glove: 0xdc2626 },
+  { id: 'stealth_gold', name: 'Stealth Gold', paint: 0x0f1216, accent: 0xeab308, wing: 0x1c1917, secondary: 0xfef3c7, suit: 0x111827, glove: 0xeab308 },
+  { id: 'alpine', name: 'Alpine Cobalt', paint: 0x0284c7, accent: 0xec4899, wing: 0x0f172a, secondary: 0xf8fafc, suit: 0x075985, glove: 0xec4899 },
+  { id: 'azzurro', name: 'Monza Azzurro', paint: 0x2563eb, accent: 0xf8fafc, wing: 0x1e3a8a, secondary: 0x22c55e, suit: 0x1e40af, glove: 0xf8fafc },
+  { id: 'amethyst', name: 'Midnight Amethyst', paint: 0x4c1d95, accent: 0x22d3ee, wing: 0x0f172a, secondary: 0xf8fafc, suit: 0x3b0764, glove: 0x22d3ee },
+];
+
 export const DRIVERS = [
   {
     id: 'player', name: 'YOU (LUMIERE)', short: 'YOU', number: '4', isPlayer: true,
-    paint: 0x161a22, accent: 0xe62b2d, wing: 0xe62b2d, secondary: 0xf1f5f9, suit: 0x11161d, glove: 0xe62b2d, gridSlot: 11,
+    paint: 0x161a22, accent: 0xe62b2d, wing: 0xe62b2d, secondary: 0xf1f5f9, suit: 0x11161d, glove: 0xe62b2d, gridSlot: 15,
   },
   {
     id: 'ai_1', name: 'L. Moreau', short: 'MOR', number: '1', isPlayer: false, tier: 'Pro',
-    // Scuderia Rosso — Crimson Red / Black / White
     paint: 0xc81e1e, accent: 0xf8fafc, wing: 0x111827, secondary: 0xfacc15, gridSlot: 0,
     ai: aiProfile(0.0, 0.95, 0.93, 0.98, 0.012, 0.12, 11.2),
   },
   {
     id: 'ai_2', name: 'A. Chen', short: 'CHE', number: '4', isPlayer: false, tier: 'Pro',
-    // Papaya & Carbon
     paint: 0xea580c, accent: 0x0f172a, wing: 0x1e293b, secondary: 0x38bdf8, gridSlot: 1,
     ai: aiProfile(0.25, 0.93, 0.91, 0.96, 0.018, 0.14, 11.0),
   },
   {
     id: 'ai_3', name: 'M. Lindqvist', short: 'LIN', number: '63', isPlayer: false, tier: 'Pro',
-    // Silver Arrow — Metallic Silver / Petronas Teal
     paint: 0xd1d5db, accent: 0x06b6d4, wing: 0x0f172a, secondary: 0x111827, gridSlot: 2,
     ai: aiProfile(-0.3, 0.91, 0.89, 0.94, 0.024, 0.16, 10.9),
   },
   {
     id: 'ai_4', name: 'D. Silva', short: 'SIL', number: '11', isPlayer: false, tier: 'Midfield',
-    // Racing Navy / Solar Yellow
     paint: 0x1d4ed8, accent: 0xfacc15, wing: 0x0f172a, secondary: 0xef4444, gridSlot: 3,
     ai: aiProfile(0.55, 0.89, 0.86, 0.92, 0.032, 0.19, 10.7),
   },
   {
     id: 'ai_5', name: 'M. Rossi', short: 'ROS', number: '14', isPlayer: false, tier: 'Midfield',
-    // British Racing Green / Lime
     paint: 0x065f46, accent: 0xa3e635, wing: 0x0f172a, secondary: 0xe2e8f0, gridSlot: 4,
     ai: aiProfile(-0.65, 0.87, 0.84, 0.90, 0.038, 0.21, 10.6),
   },
   {
     id: 'ai_6', name: 'E. Navarro', short: 'NAV', number: '10', isPlayer: false, tier: 'Midfield',
-    // Cobalt Blue / crisp White
     paint: 0x0369a1, accent: 0xf8fafc, wing: 0x0f172a, secondary: 0xe62b2d, gridSlot: 5,
     ai: aiProfile(0.75, 0.85, 0.82, 0.88, 0.045, 0.22, 10.5),
   },
   {
     id: 'ai_7', name: 'J. Becker', short: 'BEC', number: '23', isPlayer: false, tier: 'Club',
-    // Midnight Navy / Cyan
     paint: 0x1e3a5f, accent: 0x38bdf8, wing: 0x0f172a, secondary: 0xf8fafc, gridSlot: 6,
     ai: aiProfile(-0.9, 0.83, 0.80, 0.86, 0.052, 0.25, 10.4),
   },
   {
     id: 'ai_8', name: 'R. Takahashi', short: 'TAK', number: '22', isPlayer: false, tier: 'Club',
-    // Championship White / Red
     paint: 0xf1f5f9, accent: 0xdc2626, wing: 0x1e293b, secondary: 0x0f172a, gridSlot: 7,
     ai: aiProfile(1.05, 0.81, 0.78, 0.84, 0.058, 0.26, 10.3),
   },
   {
     id: 'ai_9', name: 'N. Petrov', short: 'PET', number: '27', isPlayer: false, tier: 'Club',
-    // Emerald Carbon / Bright Mint
     paint: 0x047857, accent: 0x34d399, wing: 0x0f172a, secondary: 0xf8fafc, gridSlot: 8,
     ai: aiProfile(-1.15, 0.79, 0.75, 0.82, 0.068, 0.28, 10.2),
   },
   {
     id: 'ai_10', name: 'T. Okafor', short: 'OKA', number: '77', isPlayer: false, tier: 'Rookie',
-    // Gunmetal Slate / Gold
     paint: 0x334155, accent: 0xf59e0b, wing: 0x0f172a, secondary: 0xf8fafc, gridSlot: 9,
     ai: aiProfile(1.3, 0.76, 0.72, 0.79, 0.082, 0.30, 10.0),
   },
   {
     id: 'ai_11', name: 'K. Sato', short: 'SAT', number: '88', isPlayer: false, tier: 'Rookie',
-    // Gulf Racing Heritage — Powder Blue / Racing Orange (sits right next to player on grid!)
     paint: 0x38bdf8, accent: 0xf97316, wing: 0x0f172a, secondary: 0xf8fafc, gridSlot: 10,
     ai: aiProfile(-1.4, 0.73, 0.69, 0.76, 0.095, 0.33, 9.8),
+  },
+  {
+    id: 'ai_12', name: 'V. Kovacs', short: 'KOV', number: '16', isPlayer: false, tier: 'Midfield',
+    // Alpine Cobalt / Neon Pink
+    paint: 0x0284c7, accent: 0xec4899, wing: 0x0f172a, secondary: 0xf8fafc, gridSlot: 11,
+    ai: aiProfile(0.4, 0.86, 0.83, 0.89, 0.042, 0.21, 10.5),
+  },
+  {
+    id: 'ai_13', name: 'F. Bellini', short: 'BEL', number: '55', isPlayer: false, tier: 'Club',
+    // Stealth Obsidian / Gold
+    paint: 0x18181b, accent: 0xeab308, wing: 0x27272a, secondary: 0xfef08a, gridSlot: 12,
+    ai: aiProfile(-0.5, 0.82, 0.79, 0.85, 0.055, 0.25, 10.3),
+  },
+  {
+    id: 'ai_14', name: 'S. Al-Mansoor', short: 'MAN', number: '31', isPlayer: false, tier: 'Rookie',
+    // Desert Sand / Burgundy
+    paint: 0xd6bfa0, accent: 0x881337, wing: 0x1c1917, secondary: 0xf8fafc, gridSlot: 13,
+    ai: aiProfile(0.85, 0.77, 0.74, 0.80, 0.075, 0.29, 10.1),
+  },
+  {
+    id: 'ai_15', name: 'H. Lindholm', short: 'LND', number: '99', isPlayer: false, tier: 'Rookie',
+    // Midnight Amethyst / Cyan (sits beside player!)
+    paint: 0x4c1d95, accent: 0x22d3ee, wing: 0x0f172a, secondary: 0xf8fafc, gridSlot: 14,
+    ai: aiProfile(-0.95, 0.74, 0.70, 0.77, 0.088, 0.31, 9.9),
   },
 ];
 

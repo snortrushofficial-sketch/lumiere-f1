@@ -1,16 +1,20 @@
-// Complete procedural Web Audio F1 sound engine:
-// 1. V6 turbo-hybrid engine rising with RPM & crisp gear-shift blips
-// 2. Tyre screech modulated by cornering lateral slip + off-track rumble
-// 3. Aero wind rush rising smoothly above 80 km/h
-// 4. Start-light countdown beeps & DRS activate/deactivate tones
-// 5. Master volume gain controlled by Settings slider
+// Sample-based + hybrid fallback Web Audio F1 sound engine:
+// Loads 17 real 44.1 kHz stereo WAV files from /audio/:
+//   idle.wav, gear_1.wav .. gear_8.wav (distinct V6 combustion, gearbox whine & turbo per gear!)
+//   upshift_pop.wav, downshift_blip.wav, drs_open.wav, drs_close.wav
+//   tyre_screech.wav, gravel_rumble.wav, wind_rush.wav, crowd_ambience.wav
+// Crossfades seamlessly between adjacent gear buffers with live RPM playbackRate tracking!
 export class EngineAudio {
   constructor() {
     this.ctx = null;
     this.enabled = true;
     this.volume = 0.8;
     this.ready = false;
+    this.samplesLoaded = false;
+    this.samplesLoading = false;
     this.masterGain = null;
+
+    // Fallback lightweight oscillator synth (active while WAVs load/decode)
     this.osc1 = null;
     this.osc2 = null;
     this.oscWhine = null;
@@ -22,6 +26,21 @@ export class EngineAudio {
     this.windFilter = null;
     this.windGain = null;
     this.noiseBuffer = null;
+
+    // Sample-based per-gear nodes
+    this.buffers = {};
+    this.gearNodes = []; // [0]=idle, [1..8]=gear_1..gear_8
+    this.sampleEngineBus = null;
+    this.sampleEngineFilter = null;
+    this.screechLoop = null;
+    this.screechLoopGain = null;
+    this.gravelLoop = null;
+    this.gravelLoopGain = null;
+    this.windLoop = null;
+    this.windLoopGain = null;
+    this.crowdLoop = null;
+    this.crowdLoopGain = null;
+
     this.lastGear = 'N';
     this.shiftBlipTimer = 0;
   }
@@ -36,14 +55,13 @@ export class EngineAudio {
       this.masterGain.gain.value = this.enabled ? this.volume : 0;
       this.masterGain.connect(this.ctx.destination);
 
-      // Engine oscillators (V6 roar + octave harmonic + subtle turbo whine)
+      // Fallback synth (muted seamlessly the instant WAV sample buffers finish decoding)
       this.osc1 = this.ctx.createOscillator();
       this.osc2 = this.ctx.createOscillator();
       this.oscWhine = this.ctx.createOscillator();
       this.engineFilter = this.ctx.createBiquadFilter();
       this.engineGain = this.ctx.createGain();
       this.whineGain = this.ctx.createGain();
-
       this.osc1.type = 'sawtooth';
       this.osc2.type = 'triangle';
       this.oscWhine.type = 'sine';
@@ -51,27 +69,23 @@ export class EngineAudio {
       this.engineFilter.frequency.value = 600;
       this.engineGain.gain.value = 0.0;
       this.whineGain.gain.value = 0.0;
-
       this.osc1.connect(this.engineFilter);
       this.osc2.connect(this.engineFilter);
       this.engineFilter.connect(this.engineGain);
       this.engineGain.connect(this.masterGain);
-
       this.oscWhine.connect(this.whineGain);
       this.whineGain.connect(this.masterGain);
-
       this.osc1.start();
       this.osc2.start();
       this.oscWhine.start();
 
-      // Shared 2-second looping white noise buffer (zero GC allocations!)
-      const sampleRate = this.ctx.sampleRate;
-      const len = sampleRate * 2;
-      this.noiseBuffer = this.ctx.createBuffer(1, len, sampleRate);
+      // Shared white noise buffer for fallback screech/wind
+      const sr = this.ctx.sampleRate;
+      const len = sr * 2;
+      this.noiseBuffer = this.ctx.createBuffer(1, len, sr);
       const data = this.noiseBuffer.getChannelData(0);
       for (let i = 0; i < len; i++) data[i] = Math.random() * 2 - 1;
 
-      // Tyre screech layer (bandpass around 1320 Hz)
       const screechSrc = this.ctx.createBufferSource();
       screechSrc.buffer = this.noiseBuffer;
       screechSrc.loop = true;
@@ -86,7 +100,6 @@ export class EngineAudio {
       this.screechGain.connect(this.masterGain);
       screechSrc.start();
 
-      // Wind aero rush layer (bandpass rising with speed)
       const windSrc = this.ctx.createBufferSource();
       windSrc.buffer = this.noiseBuffer;
       windSrc.loop = true;
@@ -102,9 +115,99 @@ export class EngineAudio {
       windSrc.start();
 
       this.ready = true;
+      this.loadSamplePack();
     } catch {
       this.ready = false;
     }
+  }
+
+  async loadSamplePack() {
+    if (this.samplesLoading || this.samplesLoaded || !this.ctx) return;
+    this.samplesLoading = true;
+    const names = [
+      'idle',
+      'gear_1', 'gear_2', 'gear_3', 'gear_4', 'gear_5', 'gear_6', 'gear_7', 'gear_8',
+      'upshift_pop', 'downshift_blip', 'drs_open', 'drs_close',
+      'tyre_screech', 'gravel_rumble', 'wind_rush', 'crowd_ambience',
+    ];
+    try {
+      await Promise.all(names.map(async (name) => {
+        const res = await fetch(`./audio/${name}.wav`);
+        if (!res.ok) throw new Error(`audio ${name} ${res.status}`);
+        const arr = await res.arrayBuffer();
+        this.buffers[name] = await this.ctx.decodeAudioData(arr);
+      }));
+
+      // Shared dynamic lowpass bus lets throttle open up exhaust roar realistically
+      this.sampleEngineFilter = this.ctx.createBiquadFilter();
+      this.sampleEngineFilter.type = 'lowpass';
+      this.sampleEngineFilter.frequency.value = 2800;
+      this.sampleEngineBus = this.ctx.createGain();
+      this.sampleEngineBus.gain.value = 0.0;
+      this.sampleEngineFilter.connect(this.sampleEngineBus);
+      this.sampleEngineBus.connect(this.masterGain);
+
+      // Start seamless looping sources for idle + all 8 gears simultaneously (zero drop/click crossfading!)
+      const loopNames = ['idle', 'gear_1', 'gear_2', 'gear_3', 'gear_4', 'gear_5', 'gear_6', 'gear_7', 'gear_8'];
+      this.gearNodes = loopNames.map((name) => {
+        const src = this.ctx.createBufferSource();
+        src.buffer = this.buffers[name];
+        src.loop = true;
+        const g = this.ctx.createGain();
+        g.gain.value = 0.0;
+        src.connect(g);
+        g.connect(this.sampleEngineFilter);
+        src.start();
+        return { name, src, gain: g };
+      });
+
+      const makeLoop = (name) => {
+        const src = this.ctx.createBufferSource();
+        src.buffer = this.buffers[name];
+        src.loop = true;
+        const g = this.ctx.createGain();
+        g.gain.value = 0.0;
+        src.connect(g);
+        g.connect(this.masterGain);
+        src.start();
+        return { src, gain: g };
+      };
+      const sc = makeLoop('tyre_screech');
+      this.screechLoop = sc.src; this.screechLoopGain = sc.gain;
+      const gv = makeLoop('gravel_rumble');
+      this.gravelLoop = gv.src; this.gravelLoopGain = gv.gain;
+      const wd = makeLoop('wind_rush');
+      this.windLoop = wd.src; this.windLoopGain = wd.gain;
+      const cr = makeLoop('crowd_ambience');
+      this.crowdLoop = cr.src; this.crowdLoopGain = cr.gain;
+
+      // Silence oscillator fallback once real stereo WAV pack is live
+      const now = this.ctx.currentTime;
+      this.engineGain.gain.setTargetAtTime(0, now, 0.04);
+      this.whineGain.gain.setTargetAtTime(0, now, 0.04);
+      this.screechGain.gain.setTargetAtTime(0, now, 0.04);
+      this.windGain.gain.setTargetAtTime(0, now, 0.04);
+      this.samplesLoaded = true;
+    } catch {
+      this.samplesLoaded = false;
+    } finally {
+      this.samplesLoading = false;
+    }
+  }
+
+  playOneShot(name, gainVal = 0.25, rate = 1.0) {
+    if (!this.samplesLoaded || !this.enabled || this.volume <= 0.01 || !this.ctx || !this.buffers[name]) return;
+    if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
+    try {
+      const src = this.ctx.createBufferSource();
+      src.buffer = this.buffers[name];
+      src.playbackRate.value = rate;
+      const g = this.ctx.createGain();
+      g.gain.value = gainVal;
+      src.connect(g);
+      g.connect(this.masterGain);
+      src.start();
+    } catch {}
   }
 
   setEnabled(on) {
@@ -112,11 +215,20 @@ export class EngineAudio {
     if (!this.ready || !this.ctx) return;
     const now = this.ctx.currentTime;
     this.masterGain.gain.setTargetAtTime(on ? this.volume : 0, now, 0.03);
-    if (!on) {
-      this.engineGain.gain.setTargetAtTime(0, now, 0.04);
-      this.whineGain.gain.setTargetAtTime(0, now, 0.04);
-      this.screechGain.gain.setTargetAtTime(0, now, 0.04);
-      this.windGain.gain.setTargetAtTime(0, now, 0.04);
+    if (!on) this.muteAll(now);
+  }
+
+  muteAll(now) {
+    this.engineGain.gain.setTargetAtTime(0, now, 0.04);
+    this.whineGain.gain.setTargetAtTime(0, now, 0.04);
+    this.screechGain.gain.setTargetAtTime(0, now, 0.04);
+    this.windGain.gain.setTargetAtTime(0, now, 0.04);
+    if (this.samplesLoaded) {
+      this.sampleEngineBus.gain.setTargetAtTime(0, now, 0.04);
+      this.screechLoopGain.gain.setTargetAtTime(0, now, 0.04);
+      this.gravelLoopGain.gain.setTargetAtTime(0, now, 0.04);
+      this.windLoopGain.gain.setTargetAtTime(0, now, 0.04);
+      this.crowdLoopGain.gain.setTargetAtTime(0, now, 0.05);
     }
   }
 
@@ -152,6 +264,10 @@ export class EngineAudio {
     if (!this.enabled || this.volume <= 0.01) return;
     if (!this.ready) this.unlock();
     if (!this.ready || !this.ctx) return;
+    if (this.samplesLoaded) {
+      this.playOneShot(opening ? 'drs_open' : 'drs_close', 0.24, 1.0);
+      return;
+    }
     if (this.ctx.state === 'suspended') this.ctx.resume().catch(() => {});
     try {
       const now = this.ctx.currentTime;
@@ -175,73 +291,110 @@ export class EngineAudio {
     } catch {}
   }
 
-  update(speedMs, throttle, active, yawRateRad = 0, surface = 'asphalt', isWet = false, gearLabel = 'N', drsActive = false) {
+  update(speedMs, throttle, active, yawRateRad = 0, surface = 'asphalt', isWet = false, gearLabel = 'N', drsActive = false, nearGrandstand = false) {
     if (!this.ready || !this.ctx) return;
     if (this.ctx.state === 'suspended' && active && this.enabled) {
       this.ctx.resume().catch(() => {});
     }
     const now = this.ctx.currentTime;
     if (!active || !this.enabled || this.volume <= 0.005) {
-      this.engineGain.gain.setTargetAtTime(0, now, 0.06);
-      this.whineGain.gain.setTargetAtTime(0, now, 0.06);
-      this.screechGain.gain.setTargetAtTime(0, now, 0.05);
-      this.windGain.gain.setTargetAtTime(0, now, 0.06);
+      this.muteAll(now);
       return;
     }
 
     const absSpd = Math.abs(speedMs);
     const kmh = absSpd * 3.6;
 
-    // Gear-shift dip detection for crisp authentic F1 upshift sound!
+    // Real gear-shift detection: upshift ignition-cut pop & downshift rev-match blip!
     if (gearLabel !== this.lastGear) {
       const prevN = parseInt(this.lastGear, 10);
       const curN = parseInt(gearLabel, 10);
-      if (Number.isFinite(prevN) && Number.isFinite(curN) && curN > prevN) {
-        this.shiftBlipTimer = 0.065;
+      if (Number.isFinite(prevN) && Number.isFinite(curN)) {
+        if (curN > prevN) {
+          this.shiftBlipTimer = 0.068;
+          if (this.samplesLoaded && kmh > 35) this.playOneShot('upshift_pop', 0.28 + throttle * 0.16, 0.94 + curN * 0.025);
+        } else if (curN < prevN) {
+          if (this.samplesLoaded && kmh > 45) this.playOneShot('downshift_blip', 0.24 + (curN <= 3 ? 0.10 : 0.0), 0.92 + curN * 0.03);
+        }
       }
       this.lastGear = gearLabel;
     }
     if (this.shiftBlipTimer > 0) this.shiftBlipTimer = Math.max(0, this.shiftBlipTimer - 0.016);
-    const shiftCut = this.shiftBlipTimer > 0 ? 0.42 : 1.0;
+    const shiftCut = this.shiftBlipTimer > 0 ? 0.36 : 1.0;
 
-    // 1. Engine RPM synth (real 8-speed gear curve!)
+    // Exact 8-speed RPM fraction inside each gear's speed window
     const gearBounds = [0, 68, 108, 146, 182, 218, 252, 284, 340];
     const gNum = parseInt(gearLabel, 10);
-    let rpmFrac = 0.15;
+    let activeGearIdx = 0; // 0 = idle
+    let rpmFrac = 0.18;
     if (Number.isFinite(gNum) && gNum >= 1 && gNum <= 8) {
+      activeGearIdx = gNum;
       const lo = gearBounds[gNum - 1];
       const hi = gearBounds[gNum];
-      rpmFrac = Math.max(0.18, Math.min(1.0, (kmh - lo * 0.72) / Math.max(20, hi - lo * 0.72)));
+      rpmFrac = Math.max(0.16, Math.min(1.0, (kmh - lo * 0.72) / Math.max(20, hi - lo * 0.72)));
     } else if (gearLabel === 'R') {
+      activeGearIdx = 1;
       rpmFrac = Math.min(0.85, kmh / 65);
     }
 
+    const latG = Math.abs(yawRateRad * absSpd);
+    const slip = Math.max(0, Math.min(1, (latG - 16.5) / 25.0)) * (absSpd > 8 ? 1 : 0);
+    const offTrack = surface === 'grass' || surface === 'gravel';
+    const windRatio = Math.max(0, Math.min(1, (kmh - 70) / 260));
+
+    if (this.samplesLoaded && this.gearNodes.length === 9) {
+      // Crossfade seamlessly into the exact active gear WAV buffer (with tiny neighbor overlap during shift feel!)
+      for (let gi = 0; gi < 9; gi++) {
+        const isCur = gi === activeGearIdx;
+        let targetG = isCur ? 1.0 : 0.0;
+        let rate = 1.0;
+        if (gi === 0) {
+          rate = 0.94 + throttle * 0.22;
+          if (activeGearIdx === 1 && rpmFrac < 0.28) targetG = Math.max(targetG, (0.28 - rpmFrac) * 1.6);
+        } else {
+          // Each gear sweeps pitch naturally across its real combustion band
+          rate = 0.78 + rpmFrac * 0.44 + (drsActive && gi >= 6 ? 0.055 : 0.0);
+          if (activeGearIdx > 0 && Math.abs(gi - activeGearIdx) === 1 && gi === activeGearIdx - 1 && rpmFrac < 0.24) {
+            targetG = (0.24 - rpmFrac) * 1.3;
+          }
+        }
+        this.gearNodes[gi].gain.gain.setTargetAtTime(targetG, now, isCur ? 0.035 : 0.055);
+        this.gearNodes[gi].src.playbackRate.setTargetAtTime(rate, now, 0.03);
+      }
+
+      const filterHz = 950 + throttle * 3200 + rpmFrac * 2400 + (drsActive ? 900 : 0);
+      this.sampleEngineFilter.frequency.setTargetAtTime(filterHz, now, 0.035);
+      const busVol = (activeGearIdx === 0 ? 0.14 : (0.16 + throttle * 0.22 + rpmFrac * 0.10)) * shiftCut;
+      this.sampleEngineBus.gain.setTargetAtTime(busVol, now, 0.025);
+
+      // Stereo tyre screech & gravel rumble loops
+      this.screechLoop.playbackRate.setTargetAtTime((isWet ? 0.78 : 0.94) + slip * 0.24, now, 0.04);
+      this.screechLoopGain.gain.setTargetAtTime(offTrack ? 0 : slip * (isWet ? 0.12 : 0.22), now, 0.04);
+      this.gravelLoop.playbackRate.setTargetAtTime(surface === 'gravel' ? 0.95 + (absSpd / 55) * 0.35 : 0.72 + (absSpd / 55) * 0.25, now, 0.05);
+      this.gravelLoopGain.gain.setTargetAtTime(offTrack && absSpd > 5 ? Math.min(0.28, (absSpd / 40) * 0.28) : 0, now, 0.05);
+
+      // Stereo aero wind & grandstand crowd ambience
+      this.windLoop.playbackRate.setTargetAtTime(0.75 + windRatio * (drsActive ? 0.65 : 0.45), now, 0.06);
+      this.windLoopGain.gain.setTargetAtTime(windRatio * windRatio * (drsActive ? 0.26 : 0.18), now, 0.05);
+      this.crowdLoopGain.gain.setTargetAtTime(nearGrandstand ? 0.11 : 0.025, now, 0.35);
+      return;
+    }
+
+    // Oscillator fallback (while WAVs decode on first click)
     const baseHz = 95 + rpmFrac * 225 + (drsActive ? 22 : 0);
     this.osc1.frequency.setTargetAtTime(baseHz, now, 0.025);
     this.osc2.frequency.setTargetAtTime(baseHz * 1.98, now, 0.025);
     this.oscWhine.frequency.setTargetAtTime(baseHz * 4.2 + rpmFrac * 380, now, 0.04);
     this.engineFilter.frequency.setTargetAtTime(480 + throttle * 1150 + rpmFrac * 820, now, 0.035);
-    const eVol = (0.028 + throttle * 0.068 + rpmFrac * 0.032) * shiftCut;
-    this.engineGain.gain.setTargetAtTime(eVol, now, 0.025);
+    this.engineGain.gain.setTargetAtTime((0.028 + throttle * 0.068 + rpmFrac * 0.032) * shiftCut, now, 0.025);
     this.whineGain.gain.setTargetAtTime(throttle * rpmFrac * (drsActive ? 0.022 : 0.013) * shiftCut, now, 0.04);
-
-    // 2. Tyre screech (cornering lateral load + gravel/grass rumble)
-    const latG = Math.abs(yawRateRad * absSpd);
-    const slip = Math.max(0, Math.min(1, (latG - 16.5) / 25.0)) * (absSpd > 8 ? 1 : 0);
-    const offTrack = surface === 'grass' || surface === 'gravel';
     if (offTrack && absSpd > 5) {
       this.screechFilter.frequency.setTargetAtTime(surface === 'gravel' ? 520 : 340, now, 0.05);
-      this.screechFilter.Q.setTargetAtTime(1.1, now, 0.05);
       this.screechGain.gain.setTargetAtTime(Math.min(0.09, (absSpd / 42) * 0.09), now, 0.05);
     } else {
-      const pitch = (isWet ? 960 : 1290) + slip * 280;
-      this.screechFilter.frequency.setTargetAtTime(pitch, now, 0.04);
-      this.screechFilter.Q.setTargetAtTime(isWet ? 2.4 : 4.6, now, 0.04);
+      this.screechFilter.frequency.setTargetAtTime((isWet ? 960 : 1290) + slip * 280, now, 0.04);
       this.screechGain.gain.setTargetAtTime(slip * (isWet ? 0.034 : 0.062), now, 0.04);
     }
-
-    // 3. Aero wind rush above ~75 km/h (slightly louder with DRS open!)
-    const windRatio = Math.max(0, Math.min(1, (kmh - 70) / 260));
     this.windFilter.frequency.setTargetAtTime(300 + windRatio * (drsActive ? 860 : 700), now, 0.05);
     this.windGain.gain.setTargetAtTime(windRatio * windRatio * (drsActive ? 0.075 : 0.058), now, 0.05);
   }

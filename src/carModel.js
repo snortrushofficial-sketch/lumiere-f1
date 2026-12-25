@@ -694,8 +694,9 @@ export async function createInstancedAIFleet(aiConfigs) {
   const eTmp = new THREE.Euler(0, 0, 0, 'YXZ');
   const vPos = new THREE.Vector3();
   const vScale1 = new THREE.Vector3(1, 1, 1);
+  const vShadowSunset = new THREE.Vector3(1.22, 1, 1.32);
 
-  function syncFleet(aiStates) {
+  function syncFleet(aiStates, isSunset = false) {
     for (let i = 0; i < count; i++) {
       const s = aiStates[i];
       eTmp.set(s.roadPitch || 0, s.yaw, 0, 'YXZ');
@@ -715,9 +716,10 @@ export async function createInstancedAIFleet(aiConfigs) {
       darkInst.setMatrixAt(i, mBody);
       if (accentInst) accentInst.setMatrixAt(i, mBody);
 
-      vPos.set(0, 0.03, 0);
+      if (isSunset) vPos.set(-0.55, 0.03, -0.45);
+      else vPos.set(0, 0.03, 0);
       qTilt.identity();
-      mTilt.compose(vPos, qTilt, vScale1);
+      mTilt.compose(vPos, qTilt, isSunset ? vShadowSunset : vScale1);
       mShadow.multiplyMatrices(mCar, mTilt);
       shadowInst.setMatrixAt(i, mShadow);
 

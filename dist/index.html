@@ -3,22 +3,41 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="description" content="LUMIERE — Phase 1 mobile F1 racing prototype built with Three.js." />
-  <meta name="theme-color" content="#7cb9ee" />
+  <meta name="description" content="LUMIERE — Mobile F1 racing game built with Three.js." />
+  <meta name="theme-color" content="#07090d" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
-  <title>LUMIERE — F1 Phase 1</title>
-  <script type="module" crossorigin src="/assets/index-Dsmx9c8f.js"></script>
-  <link rel="stylesheet" crossorigin href="/assets/index-7CIbF_o9.css">
+  <title>LUMIERE — F1 Racing</title>
+  <script type="module" crossorigin src="/assets/index-DweKUe0L.js"></script>
+  <link rel="stylesheet" crossorigin href="/assets/index-BNLbW4hO.css">
 </head>
 <body>
   <canvas id="game-canvas"></canvas>
 
-  <!-- Loading overlay -->
+  <!-- Animated LUMIERE Loading Screen (black background, white F1 car, sweeping red line) -->
   <div id="loading-overlay" class="overlay loading-overlay">
-    <div class="loading-card">
-      <h1 class="brand-title">LUMIERE</h1>
-      <p class="loading-sub">Loading Circuit du Soleil &amp; F1 car assets…</p>
+    <div class="loading-logo-wrap">
+      <div class="loading-car-stage" aria-hidden="true">
+        <div class="loading-red-streak"></div>
+        <svg class="loading-car-svg" viewBox="0 0 340 88" fill="none" xmlns="http://www.w3.org/2000/svg">
+          <!-- Sleek white F1 side silhouette -->
+          <path d="M18 60 L34 55 L46 46 L94 40 L122 33 L144 33 L152 24 L172 22 L194 31 L226 35 L258 43 L306 52 L322 57 L320 63 L296 63 L282 54 L250 54 L236 63 L112 63 L98 54 L64 54 L52 63 L18 63 Z" fill="#ffffff"/>
+          <!-- Halo -->
+          <path d="M148 34 C156 26, 174 26, 184 34" stroke="#07090d" stroke-width="3.4" stroke-linecap="round"/>
+          <!-- Crimson red racing line -->
+          <path d="M36 52 L112 46 L192 43 L294 55" stroke="#e62b2d" stroke-width="3.4" stroke-linecap="round"/>
+          <!-- Rear wing endplate accent -->
+          <rect x="20" y="34" width="16" height="22" rx="2" fill="#ffffff"/>
+          <rect x="22" y="37" width="12" height="4" fill="#e62b2d"/>
+          <!-- Tyres -->
+          <circle cx="80" cy="60" r="15" fill="#181d26" stroke="#ffffff" stroke-width="3"/>
+          <circle cx="80" cy="60" r="7" fill="#e62b2d"/>
+          <circle cx="266" cy="60" r="15" fill="#181d26" stroke="#ffffff" stroke-width="3"/>
+          <circle cx="266" cy="60" r="7" fill="#e62b2d"/>
+        </svg>
+      </div>
+      <div class="loading-red-rule"></div>
+      <h1 class="loading-brand">LUMIERE</h1>
       <div class="loading-bar-track">
         <div id="loading-bar-fill" class="loading-bar-fill"></div>
       </div>
@@ -26,7 +45,7 @@
     </div>
   </div>
 
-  <!-- Portrait orientation prompt (only shown on narrow portrait mobile screens) -->
+  <!-- Portrait orientation prompt -->
   <div id="rotate-overlay" class="rotate-overlay">
     <div class="rotate-card">
       <div class="rotate-icon">↻</div>
@@ -35,25 +54,22 @@
     </div>
   </div>
 
-  <!-- Main Menu (minimal, sunlit live 3D car backdrop with Track & Weather setup) -->
+  <!-- Main Menu (clean, uncluttered live 3D car backdrop) -->
   <div id="menu-overlay" class="menu-overlay hidden">
     <div class="menu-header">
-      <h1 class="brand-title menu-brand">LUMIERE</h1>
-      <div id="menu-track-label" class="menu-subtitle">Circuit du Soleil &middot; Sunny</div>
+      <div class="menu-accent-bar"></div>
+      <div>
+        <h1 class="brand-title menu-brand">LUMIERE</h1>
+        <div id="menu-track-label" class="menu-subtitle">Circuit du Soleil &middot; Sunny</div>
+      </div>
     </div>
 
     <div class="menu-actions">
-      <div class="weather-strip" role="group" aria-label="Weather">
-        <button class="weather-pill active" data-weather="sunny" type="button">Sunny</button>
-        <button class="weather-pill" data-weather="cloudy" type="button">Cloudy</button>
-        <button class="weather-pill" data-weather="sunset" type="button">Sunset</button>
-        <button class="weather-pill" data-weather="rain" type="button">Rain</button>
-      </div>
-      <button id="btn-play" class="btn btn-primary" type="button">RACE</button>
+      <button id="btn-play" class="btn btn-primary menu-race-btn" type="button">RACE</button>
       <div class="menu-row">
         <button id="btn-menu-tracks" class="btn btn-glass" type="button">Tracks</button>
-        <button id="btn-menu-cam" class="btn btn-glass" type="button">Cam: Cockpit</button>
-        <button id="btn-menu-gfx" class="btn btn-glass" type="button">GFX: Standard</button>
+        <button id="btn-menu-setup" class="btn btn-glass" type="button">Weather</button>
+        <button id="btn-menu-settings" class="btn btn-glass" type="button">Settings</button>
         <button id="btn-menu-credits" class="btn btn-glass" type="button">Licences</button>
       </div>
     </div>
@@ -67,6 +83,89 @@
         <button id="btn-tracks-close" class="btn btn-glass" type="button">DONE</button>
       </div>
       <div id="track-cards" class="track-cards"></div>
+    </div>
+  </div>
+
+  <!-- Separate Weather / Race Setup Screen -->
+  <div id="setup-overlay" class="overlay modal-overlay hidden">
+    <div class="setup-panel">
+      <div class="track-select-header">
+        <h2>Race Setup</h2>
+        <button id="btn-setup-close" class="btn btn-glass" type="button">BACK</button>
+      </div>
+      <div class="setup-summary">
+        <div><span class="stat-label">Circuit</span><strong id="setup-track-name">Circuit du Soleil</strong></div>
+        <div><span class="stat-label">Distance</span><strong>3 Laps &middot; 12 Cars</strong></div>
+        <div><span class="stat-label">Camera</span><button id="btn-setup-cam" class="chip-btn" type="button">Cockpit</button></div>
+      </div>
+      <div class="weather-grid" role="group" aria-label="Weather conditions">
+        <button class="weather-card active" data-weather="sunny" type="button">
+          <div class="weather-swatch sw-sunny"></div>
+          <strong>Sunny</strong>
+          <span>Dry tarmac &middot; 100% grip</span>
+        </button>
+        <button class="weather-card" data-weather="cloudy" type="button">
+          <div class="weather-swatch sw-cloudy"></div>
+          <strong>Cloudy</strong>
+          <span>Soft overcast &middot; 98% grip</span>
+        </button>
+        <button class="weather-card" data-weather="sunset" type="button">
+          <div class="weather-swatch sw-sunset"></div>
+          <strong>Sunset</strong>
+          <span>Golden hour &middot; 100% grip</span>
+        </button>
+        <button class="weather-card" data-weather="rain" type="button">
+          <div class="weather-swatch sw-rain"></div>
+          <strong>Rain</strong>
+          <span>Wet spray &middot; 84% grip</span>
+        </button>
+      </div>
+      <div class="setup-footer">
+        <button id="btn-setup-start" class="btn btn-primary" type="button">START RACE</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Dedicated Settings Screen (reachable from Main Menu AND Pause) -->
+  <div id="settings-overlay" class="overlay modal-overlay hidden">
+    <div class="modal-card settings-card">
+      <div class="track-select-header">
+        <h2>Settings</h2>
+        <button id="btn-settings-close" class="btn btn-glass" type="button">DONE</button>
+      </div>
+      <div class="slider-row">
+        <div class="slider-header">
+          <label for="steer-sens-slider">Steering Sensitivity</label>
+          <span id="steer-sens-value">1.0&times;</span>
+        </div>
+        <input id="steer-sens-slider" type="range" min="0.6" max="2.0" step="0.1" value="1.0" />
+      </div>
+      <div class="slider-row">
+        <div class="slider-header">
+          <label for="btn-size-slider">Touch Button Size</label>
+          <span id="btn-size-value">100%</span>
+        </div>
+        <input id="btn-size-slider" type="range" min="0.75" max="1.35" step="0.05" value="1.0" />
+      </div>
+      <div class="settings-toggles">
+        <button id="btn-setting-gfx" class="setting-tile" type="button">
+          <span class="stat-label">Quality</span>
+          <strong id="setting-gfx-label">Standard</strong>
+        </button>
+        <button id="btn-setting-cam" class="setting-tile" type="button">
+          <span class="stat-label">Camera</span>
+          <strong id="setting-cam-label">Cockpit</strong>
+        </button>
+        <button id="btn-setting-audio" class="setting-tile" type="button">
+          <span class="stat-label">Sound</span>
+          <strong id="setting-audio-label">On</strong>
+        </button>
+        <button id="btn-setting-fps" class="setting-tile" type="button">
+          <span class="stat-label">FPS Counter</span>
+          <strong id="setting-fps-label">On</strong>
+        </button>
+      </div>
+      <p class="key-hint">Keys: W/↑ Gas &middot; S/↓ Brake &middot; A/D or ←/→ Steer &middot; C Cam &middot; R Reset &middot; P Pause</p>
     </div>
   </div>
 
@@ -105,7 +204,7 @@
       </div>
 
       <div class="hud-cluster hud-right">
-        <div class="hud-pill hud-fps-pill">
+        <div id="hud-fps-pill" class="hud-pill hud-fps-pill">
           <span class="hud-label">FPS</span>
           <span id="hud-fps" class="hud-value hud-mono">60</span>
         </div>
@@ -114,7 +213,7 @@
       </div>
     </div>
 
-    <!-- Bottom centre speed readout -->
+    <!-- Top-center compact speed & gear readout -->
     <div class="hud-speed-bar">
       <div class="speed-card">
         <span id="hud-gear" class="speed-gear">N</span>
@@ -133,10 +232,10 @@
       </div>
     </div>
 
-    <!-- Live transparent track minimap (matches reference left-side layout) -->
+    <!-- Live transparent track minimap -->
     <canvas id="minimap-canvas" class="minimap-canvas" width="220" height="220" aria-hidden="true"></canvas>
 
-    <!-- Mandatory landscape touch controls (transparent sleek icons with huge corner hit zones) -->
+    <!-- Landscape multi-touch controls -->
     <div class="touch-controls">
       <div class="touch-left">
         <button id="btn-steer-left" class="touch-btn steer-btn" type="button" aria-label="Steer Left">
@@ -174,50 +273,39 @@
     </div>
   </div>
 
-  <!-- Pause overlay -->
+  <!-- Pause Screen (clean, focused) -->
   <div id="pause-overlay" class="overlay modal-overlay hidden">
     <div class="modal-card">
       <h2>Paused</h2>
       <div class="modal-stats">
-        <div><span class="stat-label">Camera</span><span id="pause-cam-label">Cockpit</span></div>
-        <div><span class="stat-label">Graphics</span><span id="pause-gfx-label">Standard</span></div>
-        <div><span class="stat-label">Audio</span><span id="pause-audio-label">On</span></div>
-      </div>
-      <div class="slider-row">
-        <div class="slider-header">
-          <label for="steer-sens-slider">Steering Sensitivity</label>
-          <span id="steer-sens-value">1.0&times;</span>
-        </div>
-        <input id="steer-sens-slider" type="range" min="0.6" max="2.0" step="0.1" value="1.0" />
-      </div>
-      <div class="slider-row">
-        <div class="slider-header">
-          <label for="btn-size-slider">Button Size</label>
-          <span id="btn-size-value">100%</span>
-        </div>
-        <input id="btn-size-slider" type="range" min="0.75" max="1.35" step="0.05" value="1.0" />
+        <div><span class="stat-label">Best Lap</span><span id="pause-best-lap">—</span></div>
+        <div><span class="stat-label">Quality</span><span id="pause-gfx-label">Standard</span></div>
+        <div><span class="stat-label">Sound</span><span id="pause-audio-label">On</span></div>
       </div>
       <div class="modal-buttons">
         <button id="btn-resume" class="btn btn-primary" type="button">RESUME</button>
-        <button id="btn-pause-cam" class="btn btn-glass" type="button">Switch Camera</button>
-        <button id="btn-pause-gfx" class="btn btn-glass" type="button">Toggle Low GFX</button>
-        <button id="btn-pause-audio" class="btn btn-glass" type="button">Toggle Sound</button>
+        <button id="btn-pause-settings" class="btn btn-glass" type="button">Settings</button>
+        <button id="btn-pause-cam" class="btn btn-glass" type="button">Switch Cam</button>
         <button id="btn-restart" class="btn btn-glass" type="button">Restart Race</button>
-        <button id="btn-pause-menu" class="btn btn-glass" type="button">Back to Menu</button>
+        <button id="btn-pause-menu" class="btn btn-glass" type="button">Main Menu</button>
       </div>
-      <p class="key-hint">Keys: W/↑ Gas &middot; S/↓ Brake &middot; A/D or ←/→ Steer &middot; C Cam &middot; R Reset &middot; P Pause</p>
     </div>
   </div>
 
-  <!-- Race Finish overlay -->
+  <!-- Race Results Screen (with Best Lap & Top/Avg speed proof for all 12 cars!) -->
   <div id="finish-overlay" class="overlay modal-overlay hidden">
     <div class="modal-card finish-card">
-      <div id="finish-pos" class="finish-pos">P1</div>
-      <h2>Race Complete</h2>
+      <div class="finish-header">
+        <div id="finish-pos" class="finish-pos">P1</div>
+        <div>
+          <h2>Race Complete</h2>
+          <div id="finish-best-lap" class="finish-best-lap">Best Lap: —</div>
+        </div>
+      </div>
       <div id="finish-results" class="finish-results"></div>
       <div class="modal-buttons">
         <button id="btn-finish-restart" class="btn btn-primary" type="button">RACE AGAIN</button>
-        <button id="btn-finish-menu" class="btn btn-glass" type="button">MENU</button>
+        <button id="btn-finish-menu" class="btn btn-glass" type="button">MAIN MENU</button>
       </div>
     </div>
   </div>
@@ -229,7 +317,7 @@
       <ul class="credits-list">
         <li>
           <strong>F1 Car 3D Model</strong> — "2026 Redbull RB22" by Tyler_Dave (Dave Love) on Sketchfab.
-          Modified (simplified into mobile LODs, liveries repainted, wheels &amp; steering wheel split).
+          Modified (simplified mobile LODs including <code>rb22_ai.bin</code>, black/red livery, matte-carbon Halo, thin centre pillar, gunmetal hubs, animated wheels &amp; steering wheel).
           <a href="https://sketchfab.com/3d-models/2026-redbull-rb22-0a3d24a58e0549d591a5a48c22eec383" target="_blank" rel="noopener">Model</a> &middot;
           <a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>
         </li>
@@ -239,17 +327,22 @@
           <a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener">CC0 1.0</a>
         </li>
         <li>
-          <strong>Grass Texture</strong> — "Sparse Grass" by Amal Kumar on Poly Haven.
-          <a href="https://polyhaven.com/a/sparse_grass" target="_blank" rel="noopener">Asset</a> &middot;
+          <strong>Grass Texture</strong> — "Leafy Grass" by Charlotte Baglioni on Poly Haven.
+          <a href="https://polyhaven.com/a/leafy_grass" target="_blank" rel="noopener">Asset</a> &middot;
           <a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener">CC0 1.0</a>
         </li>
         <li>
-          <strong>Gravel Runoff Texture</strong> — "Gravel Road" by Amal Kumar on Poly Haven.
+          <strong>Hillside Rock/Grass</strong> — "Aerial Grass Rock" by Rob Tuytel on Poly Haven.
+          <a href="https://polyhaven.com/a/aerial_grass_rock" target="_blank" rel="noopener">Asset</a> &middot;
+          <a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener">CC0 1.0</a>
+        </li>
+        <li>
+          <strong>Gravel Runoff</strong> — "Gravel Road" by Amal Kumar on Poly Haven.
           <a href="https://polyhaven.com/a/gravel_road" target="_blank" rel="noopener">Asset</a> &middot;
           <a href="https://creativecommons.org/publicdomain/zero/1.0/" target="_blank" rel="noopener">CC0 1.0</a>
         </li>
         <li>
-          <strong>Engine &amp; Libraries</strong> — Three.js (MIT), meshoptimizer (MIT). Sky dome, circuit geometry, halo overlay &amp; driver gloves are procedural.
+          <strong>Photo-Derived Textures &amp; Audio</strong> — Daylight tarmac, sky domes, red-white kerbs, crowd, pit wall, Armco barrier, tree foliage, and biome grass textures were derived offline from the 4 Poly Haven CC0 photo sets above (no internet access in build VM). Sound is procedural Web Audio (Three.js MIT, meshoptimizer MIT).
         </li>
       </ul>
       <button id="btn-credits-close" class="btn btn-primary" type="button">CLOSE</button>

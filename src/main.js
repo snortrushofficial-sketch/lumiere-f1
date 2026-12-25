@@ -39,11 +39,19 @@ const barSteer = document.getElementById('bar-steer');
 const minimapCanvas = document.getElementById('minimap-canvas');
 const minimapCtx = minimapCanvas ? minimapCanvas.getContext('2d') : null;
 
-const btnMenuCam = document.getElementById('btn-menu-cam');
-const btnMenuGfx = document.getElementById('btn-menu-gfx');
-const pauseCamLabel = document.getElementById('pause-cam-label');
+const hudFpsPill = document.getElementById('hud-fps-pill');
+const setupOverlay = document.getElementById('setup-overlay');
+const setupTrackName = document.getElementById('setup-track-name');
+const btnSetupCam = document.getElementById('btn-setup-cam');
+const settingsOverlay = document.getElementById('settings-overlay');
+const settingGfxLabel = document.getElementById('setting-gfx-label');
+const settingCamLabel = document.getElementById('setting-cam-label');
+const settingAudioLabel = document.getElementById('setting-audio-label');
+const settingFpsLabel = document.getElementById('setting-fps-label');
+const pauseBestLap = document.getElementById('pause-best-lap');
 const pauseGfxLabel = document.getElementById('pause-gfx-label');
 const pauseAudioLabel = document.getElementById('pause-audio-label');
+const finishBestLap = document.getElementById('finish-best-lap');
 const steerSensSlider = document.getElementById('steer-sens-slider');
 const steerSensValue = document.getElementById('steer-sens-value');
 const btnSizeSlider = document.getElementById('btn-size-slider');
@@ -136,11 +144,27 @@ sunLight.castShadow = false;
 scene.add(sunLight);
 scene.add(sunLight.target);
 
+let showFps = (() => {
+  try {
+    const sv = localStorage.getItem('lumiere_show_fps');
+    if (sv === '0') return false;
+  } catch {}
+  return true;
+})();
+function applyFpsVisibility() {
+  if (hudFpsPill) hudFpsPill.classList.toggle('hidden', !showFps);
+  if (settingFpsLabel) settingFpsLabel.textContent = showFps ? 'On' : 'Off';
+}
+applyFpsVisibility();
+
+let lastBeepLight = 0;
+
 function updateSetupLabels() {
   const tDef = getTrackDef();
   const wDef = getWeatherDef();
   if (menuTrackLabel) menuTrackLabel.textContent = `${tDef.name} · ${wDef.label}`;
-  document.querySelectorAll('.weather-pill').forEach((btn) => {
+  if (setupTrackName) setupTrackName.textContent = tDef.name;
+  document.querySelectorAll('.weather-card').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.weather === selectedWeatherId);
   });
 }
@@ -164,14 +188,19 @@ function applyGraphicsAndWeather() {
   sunLight.color.setHex(w.sunColor);
   sunLight.intensity = w.sunInt;
 
-  btnMenuGfx.textContent = `GFX: ${isLowGfx ? 'Low' : 'Standard'}`;
-  pauseGfxLabel.textContent = isLowGfx ? 'Low' : 'Standard';
+  const qLabel = isLowGfx ? 'Low' : 'Standard';
+  if (pauseGfxLabel) pauseGfxLabel.textContent = qLabel;
+  if (settingGfxLabel) settingGfxLabel.textContent = qLabel;
+  if (settingAudioLabel) settingAudioLabel.textContent = audio.enabled ? 'On' : 'Off';
+  if (pauseAudioLabel) pauseAudioLabel.textContent = audio.enabled ? 'On' : 'Off';
+  applyFpsVisibility();
   updateSetupLabels();
 }
 
 function updateCameraLabels() {
-  btnMenuCam.textContent = `Cam: ${CAMERA_LABELS[cameraMode]}`;
-  pauseCamLabel.textContent = CAMERA_LABELS[cameraMode];
+  const lbl = CAMERA_LABELS[cameraMode];
+  if (btnSetupCam) btnSetupCam.textContent = lbl;
+  if (settingCamLabel) settingCamLabel.textContent = lbl;
 }
 
 // --- Lightweight Rain Streaks (1 draw call) & Car Spray Plumes (1 draw call) ---
@@ -489,7 +518,8 @@ async function buildWorld() {
   const pSlot = track.gridSlots[playerCfg.gridSlot];
   const pState = createCarState(playerCfg, pSlot);
   resetCarToGrid(pState, pSlot, track);
-  playerRig.syncVisuals(pState, cameraMode, true);
+  const isSunsetInit = wDef.id === 'sunset';
+  playerRig.syncVisuals(pState, cameraMode, true, isSunsetInit);
   scene.add(playerRig.root);
   playerEntry = { cfg: playerCfg, state: pState, rig: playerRig };
   cars.push(playerEntry);
@@ -506,7 +536,7 @@ async function buildWorld() {
     allStates.push(st);
     aiStates.push(st);
   }
-  aiFleet.syncFleet(aiStates);
+  aiFleet.syncFleet(aiStates, isSunsetInit);
   scene.add(aiFleet.group);
 
   loadingFill.style.width = '100%';
@@ -689,16 +719,19 @@ function resetPlayerToTrack() {
 // --- Race Flow ---
 function startRace() {
   audio.unlock();
-  raceTime = 0; countdownTimer = 0; autoPilotTest = false;
+  raceTime = 0; countdownTimer = 0; lastBeepLight = 0; autoPilotTest = false;
   for (let i = 0; i < cars.length; i++) {
     const c = cars[i];
     resetCarToGrid(c.state, track.gridSlots[c.cfg.gridSlot], track);
     c.state.aiState = null;
   }
-  if (playerEntry) playerEntry.rig.syncVisuals(playerEntry.state, cameraMode, true);
-  if (aiFleet) aiFleet.syncFleet(aiStates);
+  const isSunset = selectedWeatherId === 'sunset';
+  if (playerEntry) playerEntry.rig.syncVisuals(playerEntry.state, cameraMode, true, isSunset);
+  if (aiFleet) aiFleet.syncFleet(aiStates, isSunset);
   menuOverlay.classList.add('hidden');
   trackSelectOverlay.classList.add('hidden');
+  setupOverlay.classList.add('hidden');
+  settingsOverlay.classList.add('hidden');
   pauseOverlay.classList.add('hidden');
   finishOverlay.classList.add('hidden');
   hud.classList.remove('hidden');
@@ -712,31 +745,60 @@ function startRace() {
 function cycleCamera() {
   cameraMode = CAMERA_MODES[(CAMERA_MODES.indexOf(cameraMode) + 1) % CAMERA_MODES.length];
   updateCameraLabels();
-  if (playerEntry) playerEntry.rig.syncVisuals(playerEntry.state, cameraMode, true);
+  if (playerEntry) playerEntry.rig.syncVisuals(playerEntry.state, cameraMode, true, selectedWeatherId === 'sunset');
 }
 
 async function toggleGraphics() {
   isLowGfx = !isLowGfx;
+  const wasSettingsOpen = !settingsOverlay.classList.contains('hidden');
   loadingOverlay.classList.remove('hidden');
   await buildWorld();
   if (mode === 'paused') { pauseOverlay.classList.remove('hidden'); hud.classList.remove('hidden'); }
   else if (mode === 'racing' || mode === 'countdown') hud.classList.remove('hidden');
+  if (wasSettingsOpen) settingsOverlay.classList.remove('hidden');
+}
+
+function toggleAudio() {
+  audio.unlock();
+  audio.setEnabled(!audio.enabled);
+  const lbl = audio.enabled ? 'On' : 'Off';
+  if (pauseAudioLabel) pauseAudioLabel.textContent = lbl;
+  if (settingAudioLabel) settingAudioLabel.textContent = lbl;
+}
+
+function toggleFpsCounter() {
+  showFps = !showFps;
+  try { localStorage.setItem('lumiere_show_fps', showFps ? '1' : '0'); } catch {}
+  applyFpsVisibility();
 }
 
 function togglePause() {
-  if (mode === 'racing') { mode = 'paused'; pauseOverlay.classList.remove('hidden'); audio.update(0, 0, false); }
-  else if (mode === 'paused') { mode = 'racing'; pauseOverlay.classList.add('hidden'); }
+  if (mode === 'racing') {
+    mode = 'paused';
+    if (pauseBestLap && playerEntry) {
+      pauseBestLap.textContent = playerEntry.state.bestLapTime ? formatTime(playerEntry.state.bestLapTime) : '—';
+    }
+    pauseOverlay.classList.remove('hidden');
+    audio.update(0, 0, false);
+  } else if (mode === 'paused') {
+    mode = 'racing';
+    settingsOverlay.classList.add('hidden');
+    pauseOverlay.classList.add('hidden');
+  }
 }
 
 function returnToMenu() {
   mode = 'menu'; autoPilotTest = false;
   pauseOverlay.classList.add('hidden'); finishOverlay.classList.add('hidden');
+  setupOverlay.classList.add('hidden'); settingsOverlay.classList.add('hidden');
   hud.classList.add('hidden'); startLightsEl.classList.add('hidden');
   menuOverlay.classList.remove('hidden'); audio.update(0, 0, false);
-  for (const c of cars) {
-    resetCarToGrid(c.state, track.gridSlots[c.cfg.gridSlot], track);
-    c.rig.syncVisuals(c.state, 'chase', false);
+  for (let i = 0; i < cars.length; i++) {
+    resetCarToGrid(cars[i].state, track.gridSlots[cars[i].cfg.gridSlot], track);
   }
+  const isSunset = selectedWeatherId === 'sunset';
+  if (playerEntry) playerEntry.rig.syncVisuals(playerEntry.state, 'chase', false, isSunset);
+  if (aiFleet) aiFleet.syncFleet(aiStates, isSunset);
 }
 
 function formatTime(sec) {
@@ -758,10 +820,16 @@ function showFinish() {
   mode = 'finished'; startLightsEl.classList.add('hidden'); audio.update(0, 0, false);
   const sorted = getRaceStandings();
   document.getElementById('finish-pos').textContent = `P${sorted.findIndex((e) => e.cfg.isPlayer) + 1}`;
+  if (finishBestLap && playerEntry) {
+    finishBestLap.textContent = playerEntry.state.bestLapTime
+      ? `Best Lap: ${formatTime(playerEntry.state.bestLapTime)}`
+      : 'Best Lap: —';
+  }
   document.getElementById('finish-results').innerHTML = sorted.map((e, i) => {
     const avg = e.state.avgSpeedSamples > 0 ? e.state.avgSpeedAccum / e.state.avgSpeedSamples : 0;
     const tStr = e.state.finished ? formatTime(e.state.finishTime) : `Lap ${e.state.lap}`;
-    return `<div class="result-row ${e.cfg.isPlayer ? 'is-player' : ''}"><strong>P${i + 1}</strong><span>${e.cfg.name}</span><span>${Math.round(e.state.topSpeedKmh)} / ${Math.round(avg)} km/h</span><span>${tStr}</span></div>`;
+    const bStr = e.state.bestLapTime ? formatTime(e.state.bestLapTime) : '—';
+    return `<div class="result-row ${e.cfg.isPlayer ? 'is-player' : ''}"><strong>P${i + 1}</strong><span>${e.cfg.name}</span><span>${Math.round(e.state.topSpeedKmh)}/${Math.round(avg)}</span><span>${bStr}</span><span>${tStr}</span></div>`;
   }).join('');
   finishOverlay.classList.remove('hidden');
 }
@@ -770,7 +838,11 @@ function showFinish() {
 document.getElementById('btn-play').addEventListener('click', startRace);
 document.getElementById('btn-menu-tracks').addEventListener('click', () => { renderTrackCards(); trackSelectOverlay.classList.remove('hidden'); });
 document.getElementById('btn-tracks-close').addEventListener('click', () => trackSelectOverlay.classList.add('hidden'));
-document.querySelectorAll('.weather-pill').forEach((btn) => {
+document.getElementById('btn-menu-setup').addEventListener('click', () => { updateSetupLabels(); setupOverlay.classList.remove('hidden'); });
+document.getElementById('btn-setup-close').addEventListener('click', () => setupOverlay.classList.add('hidden'));
+document.getElementById('btn-setup-start').addEventListener('click', startRace);
+if (btnSetupCam) btnSetupCam.addEventListener('click', cycleCamera);
+document.querySelectorAll('.weather-card').forEach((btn) => {
   btn.addEventListener('click', async () => {
     const wId = btn.dataset.weather;
     if (wId === selectedWeatherId) return;
@@ -778,20 +850,22 @@ document.querySelectorAll('.weather-pill').forEach((btn) => {
     try { localStorage.setItem('lumiere_weather', wId); } catch {}
     loadingOverlay.classList.remove('hidden');
     await buildWorld();
+    if (mode === 'menu') setupOverlay.classList.remove('hidden');
   });
 });
-btnMenuCam.addEventListener('click', cycleCamera);
-btnMenuGfx.addEventListener('click', toggleGraphics);
+document.getElementById('btn-menu-settings').addEventListener('click', () => settingsOverlay.classList.remove('hidden'));
+document.getElementById('btn-settings-close').addEventListener('click', () => settingsOverlay.classList.add('hidden'));
+document.getElementById('btn-setting-gfx').addEventListener('click', toggleGraphics);
+document.getElementById('btn-setting-cam').addEventListener('click', cycleCamera);
+document.getElementById('btn-setting-audio').addEventListener('click', toggleAudio);
+document.getElementById('btn-setting-fps').addEventListener('click', toggleFpsCounter);
 document.getElementById('btn-menu-credits').addEventListener('click', () => creditsOverlay.classList.remove('hidden'));
 document.getElementById('btn-credits-close').addEventListener('click', () => creditsOverlay.classList.add('hidden'));
 document.getElementById('btn-cam').addEventListener('click', cycleCamera);
 document.getElementById('btn-pause').addEventListener('click', togglePause);
 document.getElementById('btn-resume').addEventListener('click', togglePause);
+document.getElementById('btn-pause-settings').addEventListener('click', () => settingsOverlay.classList.remove('hidden'));
 document.getElementById('btn-pause-cam').addEventListener('click', cycleCamera);
-document.getElementById('btn-pause-gfx').addEventListener('click', toggleGraphics);
-document.getElementById('btn-pause-audio').addEventListener('click', () => {
-  audio.unlock(); audio.setEnabled(!audio.enabled); pauseAudioLabel.textContent = audio.enabled ? 'On' : 'Off';
-});
 document.getElementById('btn-restart').addEventListener('click', startRace);
 document.getElementById('btn-pause-menu').addEventListener('click', returnToMenu);
 document.getElementById('btn-finish-restart').addEventListener('click', startRace);
@@ -945,9 +1019,14 @@ function tick(now) {
     countdownTimer += rawDt;
     const lightsOn = Math.min(5, Math.floor(countdownTimer / 0.42) + 1);
     if (countdownTimer < 2.3) {
+      if (lightsOn > lastBeepLight) {
+        lastBeepLight = lightsOn;
+        audio.playBeep(false);
+      }
       lightBulbs.forEach((b, i) => b.classList.toggle('red', i < lightsOn));
       startLightsLabel.textContent = lightsOn >= 5 ? 'HOLD…' : 'READY';
     } else {
+      audio.playBeep(true);
       lightBulbs.forEach((b) => { b.className = 'light-bulb go'; });
       startLightsLabel.textContent = 'GO!';
       mode = 'racing';
@@ -957,7 +1036,9 @@ function tick(now) {
 
   if (mode === 'racing' || mode === 'countdown') {
     const raceActive = mode === 'racing';
-    const wGrip = getWeatherDef().gripMult;
+    const wDef = getWeatherDef();
+    const wGrip = wDef.gripMult;
+    const isSunset = wDef.id === 'sunset';
     const pInputNow = autoPilotTest ? null : readPlayerInput();
     physicsAccum += rawDt;
     while (physicsAccum >= FIXED_DT) {
@@ -974,11 +1055,12 @@ function tick(now) {
       }
       if (raceActive) resolveCarCollisions(allStates);
     }
-    if (playerEntry) playerEntry.rig.syncVisuals(playerEntry.state, cameraMode, true);
-    if (aiFleet) aiFleet.syncFleet(aiStates);
+    if (playerEntry) playerEntry.rig.syncVisuals(playerEntry.state, cameraMode, true, isSunset);
+    if (aiFleet) aiFleet.syncFleet(aiStates, isSunset);
     if (playerEntry) {
-      audio.update(playerEntry.state.speed, playerEntry.state.throttle, raceActive);
-      if (playerEntry.state.finished && mode === 'racing') showFinish();
+      const ps = playerEntry.state;
+      audio.update(ps.speed, ps.throttle, raceActive, ps.yawRate || 0, ps.surface, wDef.isWet);
+      if (ps.finished && mode === 'racing') showFinish();
     }
     updateHUD(now);
     drawMinimap();

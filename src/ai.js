@@ -1,5 +1,4 @@
 import { CAR_SPEC } from './config.js';
-import { getCarVectors } from './physics.js';
 
 // Fair AI driver controller — feeds standard { throttle, brake, steer } inputs
 // into the exact same stepCarPhysics() function as the player.
@@ -9,6 +8,7 @@ import { getCarVectors } from './physics.js';
 //  - corner speed confidence (cornerConfidence)
 //  - throttle application smoothness (throttleRate)
 //  - occasional human-like mistakes (mistakeChance / mistakeStrength)
+// Zero per-frame allocations!
 export function computeAIInput(state, aiCfg, allCars, track, dt) {
   if (!state.aiState) {
     state.aiState = {
@@ -17,6 +17,7 @@ export function computeAIInput(state, aiCfg, allCars, track, dt) {
       mistakeThrottleCut: 0,
       lastCornerIdx: -100,
       passOffset: 0,
+      defendOffset: 0,
     };
   }
   const mem = state.aiState;
@@ -27,32 +28,74 @@ export function computeAIInput(state, aiCfg, allCars, track, dt) {
   // Occasional realistic mistake when entering a corner zone
   if (mem.mistakeTimer > 0) {
     mem.mistakeTimer = Math.max(0, mem.mistakeTimer - dt);
-  } else if (curSample.isCorner && Math.abs(curIdx - mem.lastCornerIdx) > 40) {
+  } else if (curSample.isCorner && Math.abs(curIdx - mem.lastCornerIdx) > 42) {
     mem.lastCornerIdx = curIdx;
     if (Math.random() < aiCfg.mistakeChance) {
-      mem.mistakeTimer = 0.55 + Math.random() * 0.45;
-      mem.mistakeSteerBias = (Math.random() < 0.5 ? -1 : 1) * aiCfg.mistakeStrength * 0.45;
+      mem.mistakeTimer = 0.50 + Math.random() * 0.45;
+      mem.mistakeSteerBias = (Math.random() < 0.5 ? -1 : 1) * aiCfg.mistakeStrength * 0.42;
       mem.mistakeThrottleCut = aiCfg.mistakeStrength;
       state.mistakeCount += 1;
     }
   }
 
-  // Overtaking awareness: smoothly side-step around a slower car close ahead
+  // Inline forward/left vectors (zero object allocation!)
+  const fx = Math.sin(state.yaw);
+  const fz = Math.cos(state.yaw);
+  const lx = fz;
+  const lz = -fx;
+
+  // Smart two-sided overtaking & fair defending (never rams player, never swerves into a third car!)
   let targetPassOffset = 0;
-  const myV = getCarVectors(state.yaw);
-  for (const other of allCars) {
+  let targetDefendOffset = 0;
+  let blockedLeft = false;
+  let blockedRight = false;
+  let carAhead = null;
+  let closestAheadDist = 24;
+  let closingBehind = false;
+
+  for (let i = 0; i < allCars.length; i++) {
+    const other = allCars[i];
     if (other.id === state.id) continue;
     const dx = other.x - state.x;
     const dz = other.z - state.z;
-    const forwardDist = dx * myV.fx + dz * myV.fz;
-    const lateralDist = dx * myV.lx + dz * myV.lz;
-    if (forwardDist > 1.5 && forwardDist < 19 && Math.abs(lateralDist) < 3.4) {
-      // Shift cleanly to the open side of the 14m road
-      targetPassOffset = other.lateralOffset > 0 ? -3.0 : 3.0;
-      break;
+    const fwdDist = dx * fx + dz * fz;
+    const latDist = dx * lx + dz * lz;
+
+    if (fwdDist > -4.5 && fwdDist < 5.5) {
+      if (latDist > 0.6 && latDist < 4.5) blockedLeft = true;
+      if (latDist < -0.6 && latDist > -4.5) blockedRight = true;
+    }
+    if (fwdDist > 1.8 && fwdDist < closestAheadDist && Math.abs(latDist) < 3.4) {
+      closestAheadDist = fwdDist;
+      carAhead = other;
+    }
+    if (
+      !curSample.isCorner &&
+      fwdDist < -5.0 && fwdDist > -18.0 &&
+      Math.abs(latDist) < 3.8 &&
+      other.speed > state.speed + 1.5
+    ) {
+      closingBehind = true;
     }
   }
-  mem.passOffset += (targetPassOffset - mem.passOffset) * Math.min(1, 3.2 * dt);
+
+  if (carAhead) {
+    // Pick the wider open side that isn't blocked by a car alongside
+    const preferLeft = carAhead.lateralOffset <= 0;
+    if (preferLeft && !blockedLeft) targetPassOffset = 3.2;
+    else if (!preferLeft && !blockedRight) targetPassOffset = -3.2;
+    else if (!blockedLeft) targetPassOffset = 3.2;
+    else if (!blockedRight) targetPassOffset = -3.2;
+  } else if (closingBehind && aiCfg.cornerConfidence > 0.87) {
+    // Gentle single-move defensive shift toward inside line (only higher-tier bots)
+    const insideSign = state.lateralOffset >= 0 ? 1 : -1;
+    if ((insideSign > 0 && !blockedLeft) || (insideSign < 0 && !blockedRight)) {
+      targetDefendOffset = insideSign * 2.2;
+    }
+  }
+
+  mem.passOffset += (targetPassOffset - mem.passOffset) * Math.min(1, 3.6 * dt);
+  mem.defendOffset += (targetDefendOffset - mem.defendOffset) * Math.min(1, 1.8 * dt);
 
   // Pure pursuit lookahead point shifted by driver skill's line offset
   const lookMeters = aiCfg.lookaheadBase + state.speed * aiCfg.lookaheadGain;
@@ -61,24 +104,23 @@ export function computeAIInput(state, aiCfg, allCars, track, dt) {
 
   const desiredLatOffset = Math.max(
     -5.0,
-    Math.min(5.0, targetSample.racingOffset + aiCfg.lineOffset + mem.passOffset)
+    Math.min(5.0, targetSample.racingOffset + aiCfg.lineOffset + mem.passOffset + mem.defendOffset)
   );
   const tx = targetSample.pos.x + targetSample.left.x * desiredLatOffset;
   const tz = targetSample.pos.z + targetSample.left.z * desiredLatOffset;
 
-  // Compute angle to target using unified right-handed convention:
-  // positive cross/left dot => target is to our LEFT => steer NEGATIVE (-1)
-  // negative left dot       => target is to our RIGHT => steer POSITIVE (+1)
+  // Unified right-handed sign convention: steer = -1 => LEFT, steer = +1 => RIGHT
   const dxT = tx - state.x;
   const dzT = tz - state.z;
-  const localFwd = dxT * myV.fx + dzT * myV.fz;
-  const localLeft = dxT * myV.lx + dzT * myV.lz;
-  const angleToTarget = Math.atan2(localLeft, Math.max(0.5, localFwd));
+  const localFwd = dxT * fx + dzT * fz;
+  const localLeft = dxT * lx + dzT * lz;
+  const angleToTarget = Math.atan2(localLeft, localFwd > 0.5 ? localFwd : 0.5);
 
-  // Remember: steer = -1 => LEFT, steer = +1 => RIGHT
-  let steer = -angleToTarget / Math.max(0.16, state.currentSteerLock * 1.18);
+  const steerDenom = Math.max(0.16, state.currentSteerLock * 1.18);
+  let steer = -angleToTarget / steerDenom;
   if (mem.mistakeTimer > 0) steer += mem.mistakeSteerBias;
-  steer = Math.max(-1, Math.min(1, steer));
+  if (steer > 1) steer = 1;
+  else if (steer < -1) steer = -1;
 
   // Look ahead for upcoming braking zones using identical physics spec
   let targetSpeed = aiCfg.maxSpeedCap;
@@ -104,7 +146,6 @@ export function computeAIInput(state, aiCfg, allCars, track, dt) {
     brake = 0;
   } else {
     throttle = Math.min(1, aiCfg.throttleRate);
-    // Reduce throttle slightly while turning hard (realistic traction management)
     if (Math.abs(steer) > 0.72) throttle *= 0.84;
   }
 

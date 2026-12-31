@@ -80,18 +80,27 @@ export function computeAIInput(state, aiCfg, allCars, track, dt) {
   }
 
   if (carAhead) {
-    // Pick the wider open side that isn't blocked by a car alongside
-    const preferLeft = carAhead.lateralOffset <= 0;
-    if (preferLeft && !blockedLeft) targetPassOffset = 3.2;
-    else if (!preferLeft && !blockedRight) targetPassOffset = -3.2;
-    else if (!blockedLeft) targetPassOffset = 3.2;
-    else if (!blockedRight) targetPassOffset = -3.2;
+    if (!curSample.isCorner && closestAheadDist > 14.5 && Math.abs(state.lateralOffset - carAhead.lateralOffset) < 3.6) {
+      // Hunt the slipstream tow on straights before pulling out at high closing speed!
+      targetPassOffset = (carAhead.lateralOffset - targetSampleOffsetFallback(curSample)) * 0.45;
+    } else {
+      // Pick the wider open side that isn't blocked by a car alongside
+      const preferLeft = carAhead.lateralOffset <= 0;
+      if (preferLeft && !blockedLeft) targetPassOffset = 3.2;
+      else if (!preferLeft && !blockedRight) targetPassOffset = -3.2;
+      else if (!blockedLeft) targetPassOffset = 3.2;
+      else if (!blockedRight) targetPassOffset = -3.2;
+    }
   } else if (closingBehind && aiCfg.cornerConfidence > 0.87) {
     // Gentle single-move defensive shift toward inside line (only higher-tier bots)
     const insideSign = state.lateralOffset >= 0 ? 1 : -1;
     if ((insideSign > 0 && !blockedLeft) || (insideSign < 0 && !blockedRight)) {
       targetDefendOffset = insideSign * 2.2;
     }
+  }
+
+  function targetSampleOffsetFallback(s) {
+    return s && s.racingOffset ? s.racingOffset : 0;
   }
 
   mem.passOffset += (targetPassOffset - mem.passOffset) * Math.min(1, 3.6 * dt);

@@ -28,6 +28,19 @@ export const CAR_SPEC = {
   drsCooldown: 6.0,        // seconds cooldown after closing
   drsMinSpeedMs: 25.0,     // 90 km/h minimum speed to activate
   drsDragMult: 0.72,       // reduced drag with rear wing flap open
+  // Real F1 physics telemetry & aero parameters (shared identically by player & AI!)
+  idleRpm: 4200,
+  redlineRpm: 13200,
+  shiftRpm: 12450,
+  slipstreamMaxDist: 30.0, // meters behind another car to catch aero tow
+  slipstreamMinDist: 4.5,
+  slipstreamMaxLat: 2.9,
+  slipstreamDragCut: 0.21, // up to 21% aero drag reduction in full tow (+12-16 km/h closing!)
+  weightTransferLong: 0.0055, // front/rear load shift per m/s^2 of longitudinal accel
+  staticFrontWeight: 0.46,    // authentic F1 46/54 front/rear static weight split
+  groundEffectMm: 36.0,       // static ride height (mm), compresses down to ~6mm at 315 km/h
+  optimalTyreTempLo: 90.0,    // °C peak soft-compound grip window
+  optimalTyreTempHi: 110.0,
 };
 
 export const RACE_LAPS = 3;

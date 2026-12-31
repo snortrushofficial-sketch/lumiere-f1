@@ -291,7 +291,7 @@ export class EngineAudio {
     } catch {}
   }
 
-  update(speedMs, throttle, active, yawRateRad = 0, surface = 'asphalt', isWet = false, gearLabel = 'N', drsActive = false, nearGrandstand = false) {
+  update(speedMs, throttle, active, yawRateRad = 0, surface = 'asphalt', isWet = false, gearLabel = 'N', drsActive = false, nearGrandstand = false, liveRpm = 0, slipstream = 0) {
     if (!this.ready || !this.ctx) return;
     if (this.ctx.state === 'suspended' && active && this.enabled) {
       this.ctx.resume().catch(() => {});
@@ -322,16 +322,20 @@ export class EngineAudio {
     if (this.shiftBlipTimer > 0) this.shiftBlipTimer = Math.max(0, this.shiftBlipTimer - 0.016);
     const shiftCut = this.shiftBlipTimer > 0 ? 0.36 : 1.0;
 
-    // Exact 8-speed RPM fraction inside each gear's speed window
+    // Exact 8-speed RPM fraction driven directly by physics RPM when provided!
     const gearBounds = [0, 68, 108, 146, 182, 218, 252, 284, 340];
     const gNum = parseInt(gearLabel, 10);
     let activeGearIdx = 0; // 0 = idle
     let rpmFrac = 0.18;
     if (Number.isFinite(gNum) && gNum >= 1 && gNum <= 8) {
       activeGearIdx = gNum;
-      const lo = gearBounds[gNum - 1];
-      const hi = gearBounds[gNum];
-      rpmFrac = Math.max(0.16, Math.min(1.0, (kmh - lo * 0.72) / Math.max(20, hi - lo * 0.72)));
+      if (liveRpm > 3500) {
+        rpmFrac = Math.max(0.14, Math.min(1.0, (liveRpm - 4200) / 9000));
+      } else {
+        const lo = gearBounds[gNum - 1];
+        const hi = gearBounds[gNum];
+        rpmFrac = Math.max(0.16, Math.min(1.0, (kmh - lo * 0.72) / Math.max(20, hi - lo * 0.72)));
+      }
     } else if (gearLabel === 'R') {
       activeGearIdx = 1;
       rpmFrac = Math.min(0.85, kmh / 65);
@@ -341,6 +345,7 @@ export class EngineAudio {
     const slip = Math.max(0, Math.min(1, (latG - 16.5) / 25.0)) * (absSpd > 8 ? 1 : 0);
     const offTrack = surface === 'grass' || surface === 'gravel';
     const windRatio = Math.max(0, Math.min(1, (kmh - 70) / 260));
+    const towBoost = Math.max(0, Math.min(1, slipstream || 0));
 
     if (this.samplesLoaded && this.gearNodes.length === 9) {
       // Crossfade seamlessly into the exact active gear WAV buffer (with tiny neighbor overlap during shift feel!)
@@ -353,7 +358,7 @@ export class EngineAudio {
           if (activeGearIdx === 1 && rpmFrac < 0.28) targetG = Math.max(targetG, (0.28 - rpmFrac) * 1.6);
         } else {
           // Each gear sweeps pitch naturally across its real combustion band
-          rate = 0.78 + rpmFrac * 0.44 + (drsActive && gi >= 6 ? 0.055 : 0.0);
+          rate = 0.78 + rpmFrac * 0.44 + (drsActive && gi >= 6 ? 0.055 : 0.0) + towBoost * 0.025;
           if (activeGearIdx > 0 && Math.abs(gi - activeGearIdx) === 1 && gi === activeGearIdx - 1 && rpmFrac < 0.24) {
             targetG = (0.24 - rpmFrac) * 1.3;
           }
@@ -373,9 +378,9 @@ export class EngineAudio {
       this.gravelLoop.playbackRate.setTargetAtTime(surface === 'gravel' ? 0.95 + (absSpd / 55) * 0.35 : 0.72 + (absSpd / 55) * 0.25, now, 0.05);
       this.gravelLoopGain.gain.setTargetAtTime(offTrack && absSpd > 5 ? Math.min(0.28, (absSpd / 40) * 0.28) : 0, now, 0.05);
 
-      // Stereo aero wind & grandstand crowd ambience
-      this.windLoop.playbackRate.setTargetAtTime(0.75 + windRatio * (drsActive ? 0.65 : 0.45), now, 0.06);
-      this.windLoopGain.gain.setTargetAtTime(windRatio * windRatio * (drsActive ? 0.26 : 0.18), now, 0.05);
+      // Stereo aero wind & grandstand crowd ambience (+ slipstream turbulent rush!)
+      this.windLoop.playbackRate.setTargetAtTime(0.75 + windRatio * (drsActive ? 0.65 : 0.45) + towBoost * 0.22, now, 0.06);
+      this.windLoopGain.gain.setTargetAtTime(windRatio * windRatio * (drsActive ? 0.26 : 0.18) + towBoost * 0.09, now, 0.05);
       this.crowdLoopGain.gain.setTargetAtTime(nearGrandstand ? 0.11 : 0.025, now, 0.35);
       return;
     }

@@ -6,7 +6,7 @@ import { ShaderPass } from 'three/examples/jsm/postprocessing/ShaderPass.js';
 import { CAR_SPEC, DRIVERS, PLAYER_LIVERIES, LAP_OPTIONS, RACE_LAPS, TRACKS, WEATHERS, speedToGear } from './config.js';
 import { buildTrack } from './track.js';
 import { createF1CarRig, createInstancedAIFleet } from './carModel.js';
-import { createCarState, resetCarToGrid, stepCarPhysics, resolveCarCollisions, updateGhostOpacity, tryActivateDrs, getCarVectors } from './physics.js';
+import { createCarState, resetCarToGrid, stepCarPhysics, resolveCarCollisions, updateGhostOpacity, updateSlipstream, tryActivateDrs, getCarVectors } from './physics.js';
 import { computeAIInput } from './ai.js';
 import { EngineAudio } from './audio.js';
 
@@ -37,6 +37,11 @@ const hudFps = document.getElementById('hud-fps');
 const hudSpeed = document.getElementById('hud-speed');
 const hudGear = document.getElementById('hud-gear');
 const hudDrsBadge = document.getElementById('hud-drs-badge');
+const hudTowBadge = document.getElementById('hud-tow-badge');
+const hudTyreDot = document.getElementById('hud-tyre-dot');
+const hudGDot = document.getElementById('hud-g-dot');
+const hudRpmSpans = Array.from(document.querySelectorAll('#hud-rpm-strip span'));
+const speedLinesEl = document.getElementById('speed-lines');
 const btnDrs = document.getElementById('btn-drs');
 const hudWrongWay = document.getElementById('hud-wrongway');
 const barGas = document.getElementById('bar-gas');
@@ -456,9 +461,163 @@ function buildWeatherParticles() {
   const hasRain = getWeatherDef().hasRain;
   rainPoints.visible = hasRain;
   sprayPoints.visible = hasRain;
+
+  if (!sparkPoints) {
+    sparkPosArr = new Float32Array(SPARK_COUNT * 3);
+    sparkVelArr = new Float32Array(SPARK_COUNT * 3);
+    sparkLifeArr = new Float32Array(SPARK_COUNT);
+    for (let i = 0; i < SPARK_COUNT; i++) sparkPosArr[i * 3 + 1] = -999;
+    const spGeo = new THREE.BufferGeometry();
+    spGeo.setAttribute('position', new THREE.BufferAttribute(sparkPosArr, 3));
+    sparkPoints = new THREE.Points(
+      spGeo,
+      new THREE.PointsMaterial({
+        map: createSparkTexture(),
+        color: 0xffe596,
+        size: 0.16,
+        transparent: true,
+        opacity: 0.98,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    sparkPoints.frustumCulled = false;
+    scene.add(sparkPoints);
+  }
+  if (!smokePoints) {
+    smokePosArr = new Float32Array(SMOKE_COUNT * 3);
+    smokeVelArr = new Float32Array(SMOKE_COUNT * 3);
+    smokeLifeArr = new Float32Array(SMOKE_COUNT);
+    for (let i = 0; i < SMOKE_COUNT; i++) smokePosArr[i * 3 + 1] = -999;
+    const smGeo = new THREE.BufferGeometry();
+    smGeo.setAttribute('position', new THREE.BufferAttribute(smokePosArr, 3));
+    smokePoints = new THREE.Points(
+      smGeo,
+      new THREE.PointsMaterial({
+        map: createSprayTexture(),
+        color: 0xe5e7eb,
+        size: 1.65,
+        transparent: true,
+        opacity: 0.38,
+        depthWrite: false,
+      })
+    );
+    smokePoints.frustumCulled = false;
+    scene.add(smokePoints);
+  }
+}
+
+let sparkPoints = null, sparkPosArr = null, sparkVelArr = null, sparkLifeArr = null, sparkCursor = 0;
+const SPARK_COUNT = 260;
+let smokePoints = null, smokePosArr = null, smokeVelArr = null, smokeLifeArr = null, smokeCursor = 0;
+const SMOKE_COUNT = 120;
+
+function createSparkTexture() {
+  const c = document.createElement('canvas');
+  c.width = 32; c.height = 32;
+  const ctx = c.getContext('2d');
+  const g = ctx.createRadialGradient(16, 16, 1, 16, 16, 13);
+  g.addColorStop(0.0, 'rgba(255, 255, 255, 1.0)');
+  g.addColorStop(0.28, 'rgba(255, 224, 120, 1.0)');
+  g.addColorStop(0.65, 'rgba(255, 130, 24, 0.55)');
+  g.addColorStop(1.0, 'rgba(255, 90, 0, 0.0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 32, 32);
+  return new THREE.CanvasTexture(c);
+}
+
+function vibratePulse(ms) {
+  if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+    try { navigator.vibrate(ms); } catch {}
+  }
+}
+
+function spawnSpark(x, y, z, vx, vy, vz, life) {
+  const i = sparkCursor;
+  sparkCursor = (sparkCursor + 1) % SPARK_COUNT;
+  sparkPosArr[i * 3] = x; sparkPosArr[i * 3 + 1] = y; sparkPosArr[i * 3 + 2] = z;
+  sparkVelArr[i * 3] = vx; sparkVelArr[i * 3 + 1] = vy; sparkVelArr[i * 3 + 2] = vz;
+  sparkLifeArr[i] = life;
+}
+
+function spawnSmoke(x, y, z, vx, vy, vz, life) {
+  const i = smokeCursor;
+  smokeCursor = (smokeCursor + 1) % SMOKE_COUNT;
+  smokePosArr[i * 3] = x; smokePosArr[i * 3 + 1] = y; smokePosArr[i * 3 + 2] = z;
+  smokeVelArr[i * 3] = vx; smokeVelArr[i * 3 + 1] = vy; smokeVelArr[i * 3 + 2] = vz;
+  smokeLifeArr[i] = life;
+}
+
+function updateDynamicFX(dt) {
+  if (!sparkPoints || !smokePoints || mode !== 'racing') return;
+  let offDustActive = false;
+  for (let ci = 0; ci < cars.length; ci++) {
+    const s = cars[ci].state;
+    const fx = Math.sin(s.yaw), fz = Math.cos(s.yaw);
+    const lx = fz, lz = -fx;
+    // Titanium underbody skid-block / barrier scrape sparks (crisp tight pinpoint shower!)
+    const sp = s.sparkIntensity || 0;
+    if (sp > 0.10 && s.speed > 12) {
+      const burst = ci === cars.length - 1 || s.isPlayer ? Math.ceil(sp * 11) : (Math.random() < sp ? 2 : 0);
+      for (let b = 0; b < burst; b++) {
+        const side = (Math.random() - 0.5) * 0.55;
+        spawnSpark(
+          s.x - fx * 1.5 + lx * side,
+          s.y + 0.05,
+          s.z - fz * 1.5 + lz * side,
+          -fx * (14 + Math.random() * 18) + lx * (Math.random() - 0.5) * 3.8,
+          0.35 + Math.random() * 1.85,
+          -fz * (14 + Math.random() * 18) + lz * (Math.random() - 0.5) * 3.8,
+          0.11 + Math.random() * 0.13
+        );
+      }
+    }
+    // Tyre lockup / hard-slip rubber smoke & off-track dust!
+    const sm = s.tyreSmoke || 0;
+    if (sm > 0.22 && (s.isPlayer || Math.random() < 0.22)) {
+      if (s.surface === 'gravel' || s.surface === 'grass') offDustActive = true;
+      const rearBack = s.brake > 0.7 ? -0.4 : -1.55;
+      const side = (Math.random() < 0.5 ? -0.88 : 0.88);
+      spawnSmoke(
+        s.x + fx * rearBack + lx * side,
+        s.y + 0.18,
+        s.z + fz * rearBack + lz * side,
+        -fx * 2.5 + lx * (Math.random() - 0.5) * 2.2,
+        1.1 + Math.random() * 1.6,
+        -fz * 2.5 + lz * (Math.random() - 0.5) * 2.2,
+        0.42 + Math.random() * 0.35
+      );
+    }
+  }
+  smokePoints.material.color.setHex(offDustActive ? 0xc2b290 : 0xe5e7eb);
+
+  // Step active sparks & smoke (zero allocations!)
+  for (let i = 0; i < SPARK_COUNT; i++) {
+    if (sparkLifeArr[i] > 0) {
+      sparkLifeArr[i] -= dt;
+      if (sparkLifeArr[i] <= 0) { sparkPosArr[i * 3 + 1] = -999; continue; }
+      sparkVelArr[i * 3 + 1] -= 14.5 * dt;
+      sparkPosArr[i * 3] += sparkVelArr[i * 3] * dt;
+      sparkPosArr[i * 3 + 1] += sparkVelArr[i * 3 + 1] * dt;
+      sparkPosArr[i * 3 + 2] += sparkVelArr[i * 3 + 2] * dt;
+    }
+  }
+  sparkPoints.geometry.attributes.position.needsUpdate = true;
+
+  for (let i = 0; i < SMOKE_COUNT; i++) {
+    if (smokeLifeArr[i] > 0) {
+      smokeLifeArr[i] -= dt;
+      if (smokeLifeArr[i] <= 0) { smokePosArr[i * 3 + 1] = -999; continue; }
+      smokePosArr[i * 3] += smokeVelArr[i * 3] * dt;
+      smokePosArr[i * 3 + 1] += smokeVelArr[i * 3 + 1] * dt;
+      smokePosArr[i * 3 + 2] += smokeVelArr[i * 3 + 2] * dt;
+    }
+  }
+  smokePoints.geometry.attributes.position.needsUpdate = true;
 }
 
 function updateWeatherParticles(dt) {
+  updateDynamicFX(dt);
   if (!getWeatherDef().hasRain || !rainPoints || !sprayPoints || !playerEntry) return;
   const p = playerEntry.state;
   // Rain falls swiftly around player
@@ -1290,11 +1449,12 @@ function updateCamera(dt) {
   // smooth follow, slight high-speed pull-back, gentle corner swing, zero jitter, barrier/ground anti-clip!
   const fwdSpd = Math.max(0, Math.abs(p.speed));
   const spd01 = Math.min(1, fwdSpd / CAR_SPEC.maxSpeed);
-  const targetFov = 54 + spd01 * 12.0; // smoothly widens 54° -> 66° with speed
+  const boostFov = (p.drsActive ? 3.2 : 0) + (p.slipstream || 0) * 1.8;
+  const targetFov = 54 + spd01 * 12.5 + boostFov; // smoothly widens 54° -> 66.5° (+DRS/TOW punch!)
   setCamFov(camera.fov + (targetFov - camera.fov) * (1 - Math.exp(-6.5 * dt)));
 
-  const camDist = 5.15 + spd01 * 1.15;    // subtle pull-back at high speed (5.15m -> 6.30m)
-  const camHeight = 2.18 + spd01 * 0.24;  // clear sightline over rear wing to road ahead (2.18m -> 2.42m)
+  const camDist = 5.15 + spd01 * 1.15 + (p.drsActive ? 0.25 : 0); // subtle pull-back at high speed
+  const camHeight = 2.18 + spd01 * 0.24 - Math.max(0, -(p.longG || 0)) * 0.025;
   const targetSwing = Math.max(-0.55, Math.min(0.55, (p.yawRate || 0) * 0.28 + p.steer * 0.16));
   chaseSwing += (targetSwing - chaseSwing) * (1 - Math.exp(-7.5 * dt));
 
@@ -1371,6 +1531,35 @@ function updateHUD(now) {
     barSteer.style.left = p.steer < 0 ? `${(50 - pct).toFixed(1)}%` : '50%';
   }
 
+  // 15-LED F1 steering-wheel RPM shift light strip
+  if (hudRpmSpans.length === 15) {
+    const rpmNow = p.rpm || CAR_SPEC.idleRpm;
+    const rpmFrac = Math.max(0, Math.min(1, (rpmNow - 6800) / (CAR_SPEC.shiftRpm - 6800)));
+    const lit = rpmFrac <= 0 ? 0 : Math.min(15, Math.ceil(rpmFrac * 15));
+    const flashing = rpmNow >= CAR_SPEC.shiftRpm && (Math.floor(now / 65) % 2 === 0);
+    for (let i = 0; i < 15; i++) {
+      hudRpmSpans[i].className = flashing ? 'on-flash' : i < lit ? (i < 5 ? 'on-g' : i < 10 ? 'on-r' : 'on-b') : '';
+    }
+  }
+  const inTow = (p.slipstream || 0) > 0.22;
+  if (hudTowBadge) hudTowBadge.classList.toggle('hidden', !inTow);
+  if (hudTyreDot) {
+    const tt = p.tyreTemp || 82;
+    const tCol = tt < 86 ? '#38bdf8' : tt <= 112 ? '#22c55e' : '#f97316';
+    hudTyreDot.style.background = tCol;
+    hudTyreDot.style.boxShadow = `0 0 6px ${tCol}`;
+  }
+  if (hudGDot) {
+    const gx = Math.max(-10, Math.min(10, -(p.latG || 0) * 1.8));
+    const gy = Math.max(-10, Math.min(10, -(p.longG || 0) * 1.8));
+    hudGDot.style.transform = `translate(${gx.toFixed(1)}px, ${gy.toFixed(1)}px)`;
+  }
+  if (speedLinesEl) {
+    const kmhLive = Math.abs(p.speed) * 3.6;
+    const slAlpha = kmhLive > 220 ? Math.min(0.62, ((kmhLive - 220) / 115) * 0.48 + (p.drsActive ? 0.14 : 0) + (inTow ? 0.08 : 0)) : 0;
+    speedLinesEl.style.opacity = mode === 'racing' ? slAlpha.toFixed(2) : '0';
+  }
+
   // DRS HUD badge & thumb button state
   let drsCls = 'drs-off', drsTxt = 'DRS';
   if (p.drsActive) { drsCls = 'drs-active'; drsTxt = `DRS ${p.drsTimer.toFixed(1)}s`; }
@@ -1427,6 +1616,7 @@ function tick(now) {
       startLightsLabel.textContent = lightsOn >= 5 ? 'HOLD…' : 'READY';
     } else {
       audio.playBeep(true);
+      vibratePulse(35);
       lightBulbs.forEach((b) => { b.className = 'light-bulb go'; });
       startLightsLabel.textContent = 'GO!';
       mode = 'racing';
@@ -1443,7 +1633,10 @@ function tick(now) {
     physicsAccum += rawDt;
     while (physicsAccum >= FIXED_DT) {
       physicsAccum -= FIXED_DT;
-      if (raceActive) raceTime += FIXED_DT;
+      if (raceActive) {
+        raceTime += FIXED_DT;
+        updateSlipstream(allStates, FIXED_DT);
+      }
       for (let i = 0; i < cars.length; i++) {
         const c = cars[i];
         const input = c.cfg.isPlayer
@@ -1460,12 +1653,13 @@ function tick(now) {
     }
     if (playerEntry) {
       const ps = playerEntry.state;
-      // Trigger DRS close beep when flap closes automatically
+      // Trigger DRS haptic tick & close beep when flap closes automatically
+      if (!prevPlayerDrs && ps.drsActive) vibratePulse(18);
       if (prevPlayerDrs && !ps.drsActive) audio.playDrsBeep(false);
       prevPlayerDrs = Boolean(ps.drsActive);
       playerEntry.rig.syncVisuals(ps, cameraMode, true, isSunset);
       const nearGrandstand = ps.progress < 0.08 || ps.progress > 0.90;
-      audio.update(ps.speed, ps.throttle, raceActive, ps.yawRate || 0, ps.surface, wDef.isWet, speedToGear(ps.speed), ps.drsActive, nearGrandstand);
+      audio.update(ps.speed, ps.throttle, raceActive, ps.yawRate || 0, ps.surface, wDef.isWet, ps.gear || speedToGear(ps.speed), ps.drsActive, nearGrandstand, ps.rpm || 0, ps.slipstream || 0);
       if (ps.finished && mode === 'racing') showFinish();
     }
     if (aiFleet) aiFleet.syncFleet(aiStates, isSunset);
@@ -1733,6 +1927,17 @@ window.__LUMIERE__ = {
     steer: +c.state.steer.toFixed(3), speedKmh: +(c.state.speed * 3.6).toFixed(1),
     lap: c.state.lap, progress: +c.state.progress.toFixed(3), surface: c.state.surface,
     drsActive: Boolean(c.state.drsActive),
+    rpm: Math.round(c.state.rpm || 0),
+    gear: c.state.gear || 'N',
+    latG: +(c.state.latG || 0).toFixed(2),
+    longG: +(c.state.longG || 0).toFixed(2),
+    downforceG: +(c.state.downforceG || 0).toFixed(2),
+    rideHeightMm: +(c.state.rideHeightMm || 36).toFixed(1),
+    brakeTemp: Math.round(c.state.brakeTemp || 190),
+    tyreTemp: Math.round(c.state.tyreTemp || 82),
+    slipstream: +(c.state.slipstream || 0).toFixed(2),
+    sparkIntensity: +(c.state.sparkIntensity || 0).toFixed(2),
+    tyreSmoke: +(c.state.tyreSmoke || 0).toFixed(2),
     ghostOpacity: +(c.state.ghostOpacity ?? 1).toFixed(2),
     maxSpeedCapKmh: c.cfg.ai ? +(c.cfg.ai.maxSpeedCap * 3.6).toFixed(1) : CAR_SPEC.maxSpeedKmh,
   })),

@@ -1,15 +1,37 @@
-# LUMIERE — Mobile F1 Racing Game (HD Content & 24-Track Build)
+# LUMIERE — Mobile F1 Racing Game (Pro Real Physics & HD Build)
 
-A mobile F1 racing game built with **Vite**, **Three.js**, **24 distinct Formula 1 Grand Prix circuits**, **2K PBR photo textures & 2.5K sky domes**, **17 real stereo 44.1 kHz per-gear WAV audio assets**, **12 selectable player liveries**, **16-car fair grid**, **14,500+ instanced forest/park vegetation with billboard LODs**, **18 batched tiered crowd grandstands**, **5 weather conditions (including Night)**, **Poly Haven CC0 HDRIs**, **pro chase camera**, **ghost AI overtaking**, **fair DRS**, and an offline **Android WebView APK**.
+A mobile F1 racing game built with **Vite**, **Three.js**, **24 distinct Formula 1 Grand Prix circuits**, **real F1 weight-transfer / slipstream / thermal physics**, **titanium floor sparks, tyre smoke, exhaust shift flames & glowing carbon brake discs**, **15-LED RPM shift strip & live G-force dot**, **2K PBR photo textures**, **17 real stereo 44.1 kHz per-gear WAV audio assets**, **12 selectable player liveries**, **16-car fair grid**, **14,500+ instanced vegetation**, **18 batched grandstands**, and an offline **Android WebView APK**.
 
-> **Direct APK Download (`lumiere-hd-debug.apk`, 61 MB — 100% real assets, zero padding):**
-> https://github.com/snortrushofficial-sketch/lumiere-f1/raw/main/releases/lumiere-hd-debug.apk
+> **Direct APK Download (`lumiere-pro-debug.apk`, 61 MB — real physics + HD assets):**
+> https://github.com/snortrushofficial-sketch/lumiere-f1/raw/main/releases/lumiere-pro-debug.apk
 >
-> *(Only the latest two APKs are kept in `releases/`: `lumiere-forest-debug.apk` and `lumiere-hd-debug.apk`. `dist/` and future `releases/*.apk` are gitignored.)*
+> *(Only the latest two APKs are kept in `releases/`: `lumiere-hd-debug.apk` and `lumiere-pro-debug.apk`. `dist/` and future `releases/*.apk` are gitignored.)*
 
 ---
 
-## What Changed in `lumiere-hd-debug.apk` (61 MB Real-Content Pass)
+## What Changed in `lumiere-pro-debug.apk` (Real Physics + FX + Telemetry)
+- **Real F1 Physics Engine ([`src/physics.js`](src/physics.js), [`src/config.js`](src/config.js)):**
+  - **Dynamic longitudinal weight transfer** (`46/54` static shifting forward under braking up to `65%` for crisp trail-braking turn-in, rear under throttle for traction squat).
+  - **Pacejka-inspired slip angles & combined friction ellipse** (smooth progressive feel, rewards trail-braking without turning icy on touch controls).
+  - **Fair F1 slipstream / aero tow (`updateSlipstream`)**: drafting `4.5–30 m` behind another car cuts aero drag by up to **`21%`** (`+12–16 km/h` closing speed). Identical rules for player & ALL 15 AI cars!
+  - **AI slipstream hunting ([`src/ai.js`](src/ai.js))**: bots tuck into the tow on straights before pulling out to overtake cleanly.
+  - **Ground-effect ride height compression** (`36 mm` static → **`~6–12 mm`** at `298–315 km/h`, `3.89–4.35 G` downforce!) triggering **titanium skid-block floor bottoming sparks** over bumps/kerbs.
+  - **Real 8-speed gearbox RPM (`4,200 → 13,200 RPM`)**, **carbon-ceramic brake disc thermal model (`180 → 1,050°C`)**, and **soft-compound tyre temperature window (`68 → 128°C`, peak `90–110°C` `+3.5%` grip)**.
+- **Visual FX & Car Feedback ([`src/carModel.js`](src/carModel.js), [`src/main.js`](src/main.js)):**
+  - **Pinpoint titanium floor & wall-scrape sparks** (`260`-particle pooled `THREE.Points`, additive gold-white shower).
+  - **Tyre lockup / hard-slip rubber smoke & off-track gravel dust** (`120`-particle pooled `THREE.Points`).
+  - **Exhaust backfire flame flash** (cyan-amber cone bursting out on upshifts & downshift blips).
+  - **Glowing carbon-ceramic brake discs** inside all 4 wheel hubs scaling smoothly with `brakeTemp`.
+  - **Pulsing rear rain / ERS / DRS LED light**, **steering-wheel shift LEDs driven by real RPM**, **DRS/TOW chase-cam FOV punch**, **Android haptic ticks** (`navigator.vibrate`) on lights out & DRS activation, and **CSS high-speed radial edge lines** (zero extra GPU pass!).
+- **Pro F1 Telemetry HUD ([`index.html`](index.html), [`src/style.css`](src/style.css)):**
+  - **15-LED F1 RPM shift-light strip** (5 green → 5 red → 5 flashing blue shift alert).
+  - **Live G-force dot meter**, **cyan `TOW` slipstream badge**, and **tyre temperature dot** (blue cold → green peak → orange hot).
+- **RPM-Driven Real Audio ([`src/audio.js`](src/audio.js)):** All 8 real stereo gear WAVs now track **live physics `rpm` (`4,200–13,200`)** plus turbulent aero rush boost while drafting!
+- **Verified (`960×432`, Headless Chromium SwiftShader):** `0` console/page errors, **`8/8` PASS** (`spa`, `monza`, `suzuka`, `silverstone`, `monaco`, `bahrain`, `singapore`, `lasvegas`), `67 ms` full lock, zero wall clipping (`14.55 / 14.56 m`), `50.0–50.3 km/h` barrier slide, `148–171` draw calls, SwiftShader **`20–24 FPS`**.
+
+---
+
+## Previous Build: `lumiere-hd-debug.apk` (61 MB Real-Content Pass)
 - **2K Seamless PBR Photo Textures (`public/textures/` — 46 MB, up from 5.7 MB):**
   - 13 freshly generated photorealistic textures processed with `scripts/process_hd_textures.py` into seamless `2048×2048` albedos + Sobel-derived `1024–1536` normal/roughness maps: `asphalt_rich`, `grass_diff`/`rich`/`coastal`/`tuscan`, `hill_rock_diff`, `sand_desert`, `concrete_diff`, `city_facade`, `crowd_real` (`2048×1152`), `pit_real` (`2048×1152`), bevelled rubber-scuffed `kerb_red_yellow` & `kerb_worn` (`1024×1536`), and `2560×1440` sky domes (`sunny`, `cloudy`, `rain`, `sunset`, `night`).
   - Cleaned & upscaled all 6 alpha-cutout foliage PNGs (`1024×1024` pine/oak/cypress, `768×960` palm, `1024×512` bush, `768×768` grass tuft), stripping border specks and dark mipmap halos.
@@ -79,5 +101,5 @@ A mobile F1 racing game built with **Vite**, **Three.js**, **24 distinct Formula
 npm install
 npm run dev
 npm run build
-./android/build-apk.sh releases/lumiere-hd-debug.apk
+./android/build-apk.sh releases/lumiere-pro-debug.apk
 ```

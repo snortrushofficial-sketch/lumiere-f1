@@ -235,18 +235,31 @@
       </div>
     </div>
 
-    <!-- Top-center compact speed, gear & DRS status readout -->
+    <!-- Subtle radial high-speed edge lines (CSS-only, zero GPU pass!) -->
+    <div id="speed-lines" class="speed-lines" aria-hidden="true"></div>
+
+    <!-- Top-center compact speed, 15-LED RPM shift strip, gear, TOW & DRS status readout -->
     <div class="hud-speed-bar">
+      <div class="rpm-strip" id="hud-rpm-strip" aria-hidden="true">
+        <span></span><span></span><span></span><span></span><span></span>
+        <span></span><span></span><span></span><span></span><span></span>
+        <span></span><span></span><span></span><span></span><span></span>
+      </div>
       <div class="speed-card">
         <span id="hud-gear" class="speed-gear">N</span>
         <div class="speed-readout">
           <span id="hud-speed" class="speed-value">0</span>
           <span class="speed-unit">KM/H</span>
         </div>
+        <div id="hud-tow-badge" class="tow-badge hidden">TOW</div>
         <div id="hud-drs-badge" class="drs-badge drs-off">DRS</div>
+        <div id="hud-tyre-dot" class="tyre-dot" title="Tyre Temp"></div>
         <div class="pedal-bars">
           <div class="pedal-bar-track"><div id="bar-brake" class="pedal-bar-fill bar-brake"></div></div>
           <div class="pedal-bar-track"><div id="bar-gas" class="pedal-bar-fill bar-gas"></div></div>
+        </div>
+        <div class="gforce-meter" aria-hidden="true">
+          <div id="hud-g-dot" class="gforce-dot"></div>
         </div>
       </div>
       <div class="steer-meter" aria-hidden="true">

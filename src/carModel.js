@@ -765,6 +765,10 @@ export async function createF1CarRig(driverCfg, url, isLowGfx = false, isWet = f
   const swDiscGeo = new THREE.CircleGeometry(0.325, 24);
   swDiscGeo.rotateY(Math.PI / 2);
 
+  const brakeDiscMat = new THREE.MeshBasicMaterial({ color: 0x262626, transparent: true, opacity: 0.0, blending: THREE.AdditiveBlending, depthWrite: false });
+  const brakeDiscGeo = new THREE.RingGeometry(0.09, 0.19, 14);
+  brakeDiscGeo.rotateY(Math.PI / 2);
+
   for (let q = 0; q < 4; q++) {
     const sp = new THREE.Group();
     sp.position.copy(WHEEL_CENTERS[q]);
@@ -780,11 +784,28 @@ export async function createF1CarRig(driverCfg, url, isLowGfx = false, isWet = f
     swOuter.position.x = isLeft ? halfTyre : -halfTyre;
     rp.add(swOuter);
 
+    // Glowing carbon-ceramic brake disc inside wheel hub (lights up bright orange under heavy braking!)
+    const disc = new THREE.Mesh(brakeDiscGeo, brakeDiscMat);
+    disc.position.x = isLeft ? -0.06 : 0.06;
+    sp.add(disc);
+
     sp.add(rp);
     root.add(sp);
     wheelSteerPivots.push(sp);
     wheelSpinPivots.push(rp);
   }
+
+  // Exhaust backfire flame cone (flashes crisp blue-amber-white on upshifts & downshift blips!)
+  const exhaustFlameMat = new THREE.MeshBasicMaterial({
+    color: 0xffa630, transparent: true, opacity: 0.0, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide,
+  });
+  const exhaustFlameGeo = new THREE.ConeGeometry(0.095, 0.68, 7, 1, true);
+  exhaustFlameGeo.rotateX(-Math.PI / 2);
+  exhaustFlameGeo.translate(0, 0, -0.34);
+  const exhaustFlame = new THREE.Mesh(exhaustFlameGeo, exhaustFlameMat);
+  exhaustFlame.position.set(0, 0.36, -2.02);
+  exhaustFlame.visible = false;
+  bodyTilt.add(exhaustFlame);
 
   // Contact shadow blob (shared material & geometry across all cars!)
   const blob = getSharedShadowBlob();
@@ -798,9 +819,11 @@ export async function createF1CarRig(driverCfg, url, isLowGfx = false, isWet = f
     root.rotation.order = 'YXZ';
     root.rotation.set(state.roadPitch || 0, state.yaw, 0);
 
-    bodyTilt.position.y = GROUND_OFFSET_Y + THREE.MathUtils.clamp(state.suspBounce || 0, -0.04, 0.045);
-    bodyTilt.rotation.z = THREE.MathUtils.clamp(state.visualRoll + (state.suspRoll || 0), -0.055, 0.055);
-    bodyTilt.rotation.x = THREE.MathUtils.clamp(state.visualPitch + (state.suspPitch || 0), -0.042, 0.038);
+    // Ground-effect ride-height compression lowers body slightly toward asphalt at high speed!
+    const dfSquat = state.rideHeightMm !== undefined ? (state.rideHeightMm - CAR_SPEC.groundEffectMm) * 0.001 : 0;
+    bodyTilt.position.y = GROUND_OFFSET_Y + dfSquat * 0.45 + THREE.MathUtils.clamp(state.suspBounce || 0, -0.04, 0.045);
+    bodyTilt.rotation.z = THREE.MathUtils.clamp(state.visualRoll + (state.suspRoll || 0), -0.06, 0.06);
+    bodyTilt.rotation.x = THREE.MathUtils.clamp(state.visualPitch + (state.suspPitch || 0), -0.046, 0.04);
 
     // Visual front tyres match physics EXACTLY!
     const frontWheelYaw = state.frontWheelAngle !== undefined ? state.frontWheelAngle : -state.steer * state.currentSteerLock;
@@ -817,11 +840,30 @@ export async function createF1CarRig(driverCfg, url, isLowGfx = false, isWet = f
     drsAngleCur += (targetDrs - drsAngleCur) * 0.25;
     drsFlapPivot.rotation.x = -drsAngleCur;
 
-    // Rear rain / braking light
+    // Exhaust upshift / downshift flame flash!
+    const ef = state.exhaustFlame || 0;
+    if (ef > 0.05) {
+      exhaustFlame.visible = true;
+      exhaustFlame.scale.set(0.75 + ef * 0.55, 0.75 + ef * 0.55, 0.55 + ef * 0.95);
+      exhaustFlameMat.opacity = Math.min(0.95, ef * 0.95);
+      exhaustFlameMat.color.setHex(ef > 0.65 ? 0x67e8f9 : 0xff8c1a);
+    } else {
+      exhaustFlame.visible = false;
+    }
+
+    // Glowing carbon-ceramic brake discs (380°C cherry -> 950°C hot orange-yellow!)
+    const bGlow = Math.max(0, Math.min(1, ((state.brakeTemp || 190) - 340) / 520));
+    brakeDiscMat.opacity = bGlow * 0.92;
+    if (bGlow > 0.01) {
+      brakeDiscMat.color.setRGB(1.0, 0.16 + bGlow * 0.55, bGlow * 0.14);
+    }
+
+    // Rear rain / ERS harvest / braking light
     const braking = state.brake > 0.15;
-    const blink = isWet && (Math.floor(performance.now() / 220) % 2 === 0);
+    const nowMs = performance.now();
+    const blink = (isWet || (state.slipstream || 0) > 0.35 || state.drsActive) && (Math.floor(nowMs / 180) % 2 === 0);
     if (braking) rainLightMat.color.setHex(0xff3b3b);
-    else if (blink) rainLightMat.color.setHex(0xff1e1e);
+    else if (blink) rainLightMat.color.setHex(state.drsActive ? 0x22c55e : 0xff1e1e);
     else rainLightMat.color.setHex(isWet ? 0xaa1111 : 0x440d0d);
     if (rainGlow) rainGlow.material.opacity = braking || blink ? 0.95 : 0.35;
 
@@ -834,11 +876,13 @@ export async function createF1CarRig(driverCfg, url, isLowGfx = false, isWet = f
       shadowBlob.scale.set(1, 1, 1);
     }
 
+    // Steering wheel shift LEDs driven directly by real engine RPM!
     if (ledMeshes.length > 0) {
-      const kmh = Math.max(0, state.speed * 3.6);
-      const litCount = kmh < 10 ? 0 : Math.min(7, Math.floor(((kmh % 42) / 42) * 8));
+      const rpmFrac = Math.max(0, Math.min(1, ((state.rpm || CAR_SPEC.idleRpm) - 6200) / (CAR_SPEC.shiftRpm - 6200)));
+      const litCount = rpmFrac <= 0 ? 0 : Math.min(7, Math.ceil(rpmFrac * 7));
+      const flashRed = (state.rpm || 0) >= CAR_SPEC.shiftRpm && (Math.floor(nowMs / 65) % 2 === 0);
       for (let i = 0; i < ledMeshes.length; i++) {
-        ledMeshes[i].material.color.setHex(i < litCount ? ledMeshes[i].userData.onColor : 0x1e293b);
+        ledMeshes[i].material.color.setHex(flashRed ? 0x38bdf8 : i < litCount ? ledMeshes[i].userData.onColor : 0x1e293b);
       }
     }
 

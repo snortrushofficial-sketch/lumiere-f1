@@ -284,38 +284,51 @@ export function buildTrackLandmark({ trackGroup, trackDef, samples, numSamples, 
     return;
   }
 
-  // 6. MONACO — Turquoise harbour + white luxury yachts right beside the straight & cliffside Riviera backdrop!
+  // 6. MONACO — Real Mediterranean Sea hugging DEM coastline + luxury yachts in Port Hercule basin!
   if (id === 'monaco') {
-    // Sea bay clearly visible to the left-ahead & right of harbourfront!
     const sea = new THREE.Mesh(
-      new THREE.PlaneGeometry(1100, 740),
-      new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.14, metalness: 0.35, envMapIntensity: 1.4 })
+      new THREE.PlaneGeometry(3400, 3200),
+      new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.14, metalness: 0.36, envMapIntensity: 1.45 })
     );
-    sea.rotation.x = -Math.PI / 2; sea.position.set(cx - 410, -2.0, cz - 380);
+    sea.rotation.x = -Math.PI / 2;
+    sea.position.set(-1000, -1.4, 50);
     trackGroup.add(sea);
-    // Visible hero yachts anchored right past Turn 1 harbour view!
-    const yHull = new THREE.InstancedMesh(new THREE.BoxGeometry(7.2, 3.6, 22), whiteMat, 10);
-    const yDeck = new THREE.InstancedMesh(new THREE.BoxGeometry(5.0, 2.8, 11), new THREE.MeshLambertMaterial({ color: 0xe2e8f0 }), 10);
+
+    // Luxury superyachts moored cleanly in real Port Hercule water basin (x=-220..-620, z=-220..+160)
+    const yachtSpots = [
+      [-190, -110, 0.12], [-235, -75, 0.08], [-210, -25, 0.15],
+      [-260, 20, -0.05], [-215, 70, 0.2], [-305, -150, 0.1],
+      [-340, -60, -0.12], [-355, 35, 0.05], [-430, -120, 0.22],
+      [-465, -20, 0.04], [-515, 80, -0.08], [-560, -180, 0.18],
+    ];
+    const yHull = new THREE.InstancedMesh(new THREE.BoxGeometry(7.8, 3.8, 25), whiteMat, yachtSpots.length);
+    const yDeck = new THREE.InstancedMesh(new THREE.BoxGeometry(5.2, 2.9, 13), new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.35, metalness: 0.1 }), yachtSpots.length);
     const dm = new THREE.Object3D();
     let yp = 0;
-    for (let i = 0; i < 10; i++) {
-      const yx = 58 + (i % 2) * 34;
-      const yz = 20 + Math.floor(i / 2) * 44;
-      if (distanceToCenterline(yx, yz) < 40) continue;
-      dm.position.set(yx, -0.4, yz); dm.rotation.set(0, 0.25 + (i % 3) * 0.2, 0); dm.updateMatrix();
+    for (let i = 0; i < yachtSpots.length; i++) {
+      const [yx, yz, ry] = yachtSpots[i];
+      if (distanceToCenterline(yx, yz) < 42) continue;
+      if (sampleRenderedTerrainY(yx, yz) > 0.2) continue;
+      dm.position.set(yx, -0.25, yz); dm.rotation.set(0, ry, 0); dm.scale.set(1, 1, 1); dm.updateMatrix();
       yHull.setMatrixAt(yp, dm.matrix);
-      dm.position.y = 2.6; dm.updateMatrix();
+      dm.position.y = 2.65; dm.updateMatrix();
       yDeck.setMatrixAt(yp++, dm.matrix);
     }
     yHull.count = yp; yDeck.count = yp;
     yHull.instanceMatrix.needsUpdate = true; yDeck.instanceMatrix.needsUpdate = true;
-    // Small harbour bay sheet beneath hero yachts
-    const bay = new THREE.Mesh(
-      new THREE.PlaneGeometry(160, 320),
-      new THREE.MeshStandardMaterial({ color: 0x0369a1, roughness: 0.12, metalness: 0.4 })
-    );
-    bay.rotation.x = -Math.PI / 2; bay.position.set(118, -1.35, 115);
-    trackGroup.add(bay, yHull, yDeck);
+
+    // Classic red-and-white Port Hercule breakwater lighthouse!
+    const lhSpot = safeSpot(-165, -135, 44);
+    const lh = new THREE.Group();
+    const lhBase = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 3.6, 14, 10), whiteMat);
+    lhBase.position.y = 7;
+    const lhTop = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 2.6, 3.6, 10), new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.45 }));
+    lhTop.position.y = 15.8;
+    const lhLamp = new THREE.Mesh(new THREE.SphereGeometry(1.5, 8, 6), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
+    lhLamp.position.y = 18.2;
+    lh.add(lhBase, lhTop, lhLamp);
+    lh.position.set(lhSpot.x, -0.5, lhSpot.z);
+    trackGroup.add(yHull, yDeck, lh);
     return;
   }
 

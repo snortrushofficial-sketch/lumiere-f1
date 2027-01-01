@@ -184,7 +184,8 @@ function buildImperfectGrassTex(baseUrl, seed = 42, isDry = false) {
 const TRACK_SCALE = 1.85;
 
 export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weatherDef = WEATHERS[0]) {
-  const controlPts = trackDef.controlPoints.map(([x, y, z]) => new THREE.Vector3(x * TRACK_SCALE, y, z * TRACK_SCALE));
+  const effScale = trackDef.isOsmReal ? 1.0 : TRACK_SCALE;
+  const controlPts = trackDef.controlPoints.map(([x, y, z]) => new THREE.Vector3(x * effScale, y, z * effScale));
   const curve = new THREE.CatmullRomCurve3(controlPts, true, 'catmullrom', 0.45);
   const totalLength = curve.getLength();
 
@@ -463,7 +464,9 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
   trackGroup.name = 'track_world';
 
   // --- 1. Real Photographic Cloud Sky Dome (ALL weathers & quality modes — ZERO flat colour skies!) ---
-  const skyTex = getCachedTex(texLoader, weatherDef.skyTex, 1, 1, true, 2);
+  const skyTex = getCachedTex(texLoader, weatherDef.skyTex, 2, 1, true, 2);
+  skyTex.wrapS = THREE.MirroredRepeatWrapping;
+  skyTex.needsUpdate = true;
   const skyGeo = new THREE.SphereGeometry(1580, 28, 16);
   const skyMat = new THREE.MeshBasicMaterial({ map: skyTex, side: THREE.BackSide, depthWrite: false, fog: false });
   const skyDome = new THREE.Mesh(skyGeo, skyMat);
@@ -537,14 +540,42 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
     biome === 'hills_festival' ? 0.52 :
     biome === 'rolling_hills' ? 0.92 :
     0.72;
+  function sampleDemTerrain(wx, wz) {
+    const dt = trackDef.demTerrain;
+    if (!dt) return null;
+    const u = (wx - dt.xMin) / Math.max(1, dt.xMax - dt.xMin);
+    const v = (wz - dt.zMin) / Math.max(1, dt.zMax - dt.zMin);
+    const gx = THREE.MathUtils.clamp(u * (dt.nx - 1), 0, dt.nx - 1.001);
+    const gz = THREE.MathUtils.clamp(v * (dt.nz - 1), 0, dt.nz - 1.001);
+    const ix = Math.floor(gx), iz = Math.floor(gz);
+    const fx = gx - ix, fz = gz - iz;
+    const h00 = dt.heights[iz][ix];
+    const h10 = dt.heights[iz][ix + 1];
+    const h01 = dt.heights[iz + 1][ix];
+    const h11 = dt.heights[iz + 1][ix + 1];
+    return (h00 * (1 - fx) + h10 * fx) * (1 - fz) + (h01 * (1 - fx) + h11 * fx) * fz;
+  }
+
   function terrainHeight(wx, wz, trackY, dist) {
     const safeBaseY = trackDef.hasBridge ? Math.min(trackY, minTrackHeightNear(wx, wz, 52)) : trackY;
     // Wide flat apron keeps 25-30m terrain grid triangles strictly BELOW road, kerbs, runoff & barriers!
-    if (dist < 52) return safeBaseY - 0.95;
+    if (dist < 42) return safeBaseY - 1.05;
     const onPad =
       (wx > 10 && wx < 78 && wz > -145 && wz < 82) ||
       (wx < -10 && wx > -68 && wz > -145 && wz < 60);
-    if (onPad) return safeBaseY - 0.80;
+    if (onPad) return safeBaseY - 0.85;
+
+    // REAL AWS Terrarium DEM elevation relief (SRTM / EU-DEM / Copernicus)!
+    if (trackDef.demTerrain) {
+      const demY = sampleDemTerrain(wx, wz);
+      const blend = THREE.MathUtils.smoothstep(dist, 42, 118);
+      // Keep tiny fine rock detail on high cliffs without distorting road apron or sea harbour
+      const micro = demY > 8 ? (ridged(wx * 0.015 + wz * 0.012) - 0.35) * 4.2 * blend : 0;
+      const roadSafe = safeBaseY - 1.05;
+      // Blend smoothly from safe flat apron into exact DEM hillside / sea floor!
+      return roadSafe * (1 - blend) + (demY + micro) * blend;
+    }
+
     const closeRise = THREE.MathUtils.smoothstep(dist, 52, 165);
     const farRise = THREE.MathUtils.smoothstep(dist, 120, 390);
     const r1 = ridged(wx * 0.0056 + wz * 0.0029 + 0.5);
@@ -1429,7 +1460,7 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
       const d = exactMinDistUnder64(wx, wz);
       if (d < minOff - 0.4) continue;
       const wy = sampleRenderedTerrainY(wx, wz) - 1.1;
-      if (wy > 100) continue;
+      if (wy > 100 || (trackDef.demTerrain && wy < -0.6)) continue;
       if (d < minTreeDistM) minTreeDistM = d;
       // Cap scale slightly for closest row so branches never poke across the 16.35m barrier
       const maxS = off < 27.5 ? Math.min(scaleMax, 1.24) : scaleMax;
@@ -1461,7 +1492,7 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
       if (d < minOff) continue;
       if (d >= 64 && distanceToCenterline(wx, wz) > 475) continue;
       const wy = sampleRenderedTerrainY(wx, wz) - 1.2;
-      if (wy > 106) continue;
+      if (wy > 106 || (trackDef.demTerrain && wy < -0.6)) continue;
       if (d < minTreeDistM) minTreeDistM = d;
       const pal = foliagePalette[Math.floor(rand() * foliagePalette.length)];
       const jit = 0.84 + rand() * 0.30;
@@ -1524,7 +1555,7 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
     if (isInBuildingPad(wx, wz)) continue;
     if (exactMinDistUnder64(wx, wz) < 20.4) continue;
     const wy = sampleRenderedTerrainY(wx, wz) - 0.35;
-    if (wy > 86) continue;
+    if (wy > 86 || (trackDef.demTerrain && wy < -0.5)) continue;
     const pal = foliagePalette[Math.floor(rand() * foliagePalette.length)];
     const jit = 0.80 + rand() * 0.28;
     bushCoords.push({ x: wx, y: wy, z: wz, s: 0.65 + rand() * 1.45, rot: rand() * Math.PI * 2, r: pal[0] * jit, g: pal[1] * jit, b: pal[2] * jit });
@@ -1546,7 +1577,7 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
     if (d < 20.6) continue;
     if (d >= 64 && distanceToCenterline(wx, wz) > 280) continue;
     const wy = sampleRenderedTerrainY(wx, wz) - 0.35;
-    if (wy > 86) continue;
+    if (wy > 86 || (trackDef.demTerrain && wy < -0.5)) continue;
     const pal = foliagePalette[Math.floor(rand() * foliagePalette.length)];
     const jit = 0.80 + rand() * 0.28;
     bushCoords.push({ x: wx, y: wy, z: wz, s: 0.72 + rand() * 1.60, rot: rand() * Math.PI * 2, r: pal[0] * jit, g: pal[1] * jit, b: pal[2] * jit });
@@ -1572,6 +1603,7 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
     if (isInBuildingPad(wx, wz)) continue;
     if (exactMinDistUnder64(wx, wz) < barrierOffset + 1.0) continue;
     const wy = sampleRenderedTerrainY(wx, wz) - 0.14;
+    if (trackDef.demTerrain && wy < -0.5) continue;
     const isStraw = rand() < 0.30;
     const v = 0.72 + rand() * 0.32;
     tuftCoords.push({
@@ -1621,7 +1653,7 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
 
   // Biome-specific & universal motorsport props (big screens, marshal posts, tyre stacks, pit crew, behind-fence crowd + flags, boulders, floodlights, skyscrapers, Ferris wheels, Bahrain tower, Monaco harbour/yachts/tunnel, lakes, Suzuka bridge!)
   buildBiomeAndProps({
-    trackGroup, samples, numSamples: NUM_SAMPLES, barrierOffset, trackDef, weatherDef, isLowGfx,
+    trackGroup, samples, numSamples: NUM_SAMPLES, ds, barrierOffset, trackDef, weatherDef, isLowGfx,
     texLoader, getCachedTex, distanceToCenterline, sampleRenderedTerrainY, crowdTex,
   });
 

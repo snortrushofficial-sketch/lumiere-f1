@@ -100,7 +100,7 @@ function getLampGlowTex() {
 }
 
 export function buildBiomeAndProps({
-  trackGroup, samples, numSamples, barrierOffset, trackDef, weatherDef, isLowGfx,
+  trackGroup, samples, numSamples, ds = 10, barrierOffset, trackDef, weatherDef, isLowGfx,
   texLoader, getCachedTex, distanceToCenterline, sampleRenderedTerrainY, crowdTex,
 }) {
   const biome = trackDef.biome || 'modern';
@@ -539,25 +539,31 @@ export function buildBiomeAndProps({
     const facadeTex = isMonaco ? getMonacoFacadeTex() : getCachedTex(texLoader, '/textures/city_facade.jpg', 1, 2, true, 2);
     const bMat = isNight || isStreetNight
       ? new THREE.MeshBasicMaterial({ map: facadeTex, color: isNight ? 0xe8f0ff : 0xffffff })
-      : new THREE.MeshLambertMaterial({ map: facadeTex });
-    const bCount = isLowGfx ? 28 : (isStreetNight || isMonaco) ? 72 : 34;
+      : isLowGfx
+        ? new THREE.MeshLambertMaterial({ map: facadeTex })
+        : new THREE.MeshStandardMaterial({ map: facadeTex, roughness: 0.76, metalness: 0.08 });
+    const bCount = isLowGfx ? 28 : (isStreetNight || isMonaco) ? 90 : 34;
     const bGeo = new THREE.BoxGeometry(1, 1, 1);
     const bInst = new THREE.InstancedMesh(bGeo, bMat, bCount);
     let placed = 0;
-    const minD = (isStreetNight || isMonaco) ? 46 : 185;
-    const maxD = (isStreetNight || isMonaco) ? 280 : 580;
-    for (let attempt = 0; attempt < 2600 && placed < bCount; attempt++) {
-      const wx = cx + (rand() - 0.5) * 1400;
-      const wz = cz + (rand() - 0.5) * 1400;
+    const minD = (isStreetNight || isMonaco) ? 48 : 185;
+    const maxD = (isStreetNight || isMonaco) ? (trackDef.demTerrain ? 480 : 280) : 580;
+    for (let attempt = 0; attempt < 4200 && placed < bCount; attempt++) {
+      const wx = cx + (rand() - 0.5) * (trackDef.demTerrain ? 1750 : 1400);
+      const wz = cz + (rand() - 0.5) * (trackDef.demTerrain ? 1750 : 1400);
       if (wx > 4 && wx < 78 && wz > -145 && wz < 85) continue;
       if (wx < -4 && wx > -72 && wz > -140 && wz < 70) continue;
       const d = distanceToCenterline(wx, wz);
       if (d < minD || d > maxD) continue;
       const wy = sampleRenderedTerrainY(wx, wz);
+      // Keep Monaco buildings strictly on Monte Carlo / La Turbie land — never in Port Hercule sea!
+      if (trackDef.demTerrain && wy < 2.2) continue;
       const w = isMonaco ? 20 + rand() * 20 : 22 + rand() * 32;
       const dep = isMonaco ? 18 + rand() * 18 : 22 + rand() * 32;
-      const h = isMonaco ? 20 + rand() * 36 : 34 + rand() * 92;
-      dummy.position.set(wx, wy + h * 0.5 - 2, wz);
+      const h = isMonaco ? 34 + rand() * 44 : 34 + rand() * 92;
+      // Sink steep-cliffside Monaco buildings deeply so downhill corners never float in mid-air
+      const sink = trackDef.demTerrain ? 18 : 2;
+      dummy.position.set(wx, wy + h * 0.5 - sink, wz);
       dummy.rotation.set(0, rand() * Math.PI, 0);
       dummy.scale.set(w, h, dep);
       dummy.updateMatrix();
@@ -578,33 +584,61 @@ export function buildBiomeAndProps({
     distanceToCenterline, sampleRenderedTerrainY,
   });
 
-  // --- 10. Wide Monaco Lit Tunnel (radius 16.8m sits strictly OUTSIDE barrier!) ---
+  // --- 10. Continuous Seamless Monaco Louis II Tunnel (1-draw-call ribbon tube + overhead warm LED strips!) ---
   if (isMonaco) {
-    const tStart = Math.round(numSamples * 0.44);
-    const tLen = Math.round(numSamples * 0.10);
-    const archMat = new THREE.MeshLambertMaterial({ color: 0x334155, side: THREE.DoubleSide });
-    const ledMat = new THREE.MeshBasicMaterial({ color: 0xfff7dc });
-    const archGeo = new THREE.CylinderGeometry(16.8, 16.8, 16.0, 12, 1, true, 0, Math.PI);
-    archGeo.rotateZ(Math.PI / 2); archGeo.rotateY(Math.PI / 2);
-    const ledGeo = new THREE.BoxGeometry(1.4, 0.18, 12.0);
-    const archCount = Math.ceil(tLen / 4);
-    const archInst = new THREE.InstancedMesh(archGeo, archMat, archCount);
-    const ledInst = new THREE.InstancedMesh(ledGeo, ledMat, archCount);
-    let aIdx = 0;
-    for (let k = 0; k < tLen; k += 4) {
+    const tStart = Math.round(numSamples * (trackDef.isOsmReal ? 0.46 : 0.44));
+    const tLen = Math.round(numSamples * (trackDef.isOsmReal ? 0.09 : 0.10));
+    const archSegs = 12;
+    const halfW = barrierOffset + 1.4; // sits cleanly outside track barriers (zero clipping!)
+    const wallH = 9.4;
+    const tPos = [], tNor = [], tIdx = [];
+    for (let k = 0; k <= tLen; k++) {
+      const s = samples[(tStart + k) % numSamples];
+      for (let a = 0; a <= archSegs; a++) {
+        const ang = (a / archSegs) * Math.PI; // 0 = left wall base, PI/2 = crown, PI = right wall base
+        const lx = Math.cos(ang) * halfW;
+        const ly = Math.sin(ang) * wallH - 0.5;
+        tPos.push(s.pos.x + s.left.x * lx, s.pos.y + ly, s.pos.z + s.left.z * lx);
+        // Normal points inward so lighting hits inside concrete walls smoothly
+        tNor.push(-s.left.x * Math.cos(ang), -Math.sin(ang), -s.left.z * Math.cos(ang));
+      }
+      if (k < tLen) {
+        const r0 = k * (archSegs + 1);
+        const r1 = (k + 1) * (archSegs + 1);
+        for (let a = 0; a < archSegs; a++) {
+          tIdx.push(r0 + a, r1 + a, r0 + a + 1);
+          tIdx.push(r0 + a + 1, r1 + a, r1 + a + 1);
+        }
+      }
+    }
+    const tubeGeo = new THREE.BufferGeometry();
+    tubeGeo.setAttribute('position', new THREE.Float32BufferAttribute(tPos, 3));
+    tubeGeo.setAttribute('normal', new THREE.Float32BufferAttribute(tNor, 3));
+    tubeGeo.setIndex(tIdx);
+    const tubeMat = isLowGfx
+      ? new THREE.MeshLambertMaterial({ color: 0x303846, side: THREE.DoubleSide })
+      : new THREE.MeshStandardMaterial({ color: 0x303846, roughness: 0.85, metalness: 0.08, side: THREE.DoubleSide });
+    const tubeMesh = new THREE.Mesh(tubeGeo, tubeMat);
+    tubeMesh.name = 'monaco_louis_ii_tunnel';
+    trackGroup.add(tubeMesh);
+
+    // Warm overhead sodium-white ceiling LED strips along entire tunnel
+    const ledMat = new THREE.MeshBasicMaterial({ color: 0xfff3c4, fog: false });
+    const ledLen = Math.max(4.5, ds * 1.45);
+    const ledGeo = new THREE.BoxGeometry(1.15, 0.22, ledLen);
+    const ledCount = Math.ceil(tLen / 2);
+    const ledInst = new THREE.InstancedMesh(ledGeo, ledMat, ledCount);
+    let lIdx = 0;
+    for (let k = 1; k < tLen; k += 2) {
       const s = samples[(tStart + k) % numSamples];
       const yaw = Math.atan2(s.flatTan.x, s.flatTan.z);
-      dummy.position.set(s.pos.x, s.pos.y, s.pos.z);
-      dummy.rotation.set(0, yaw, 0); dummy.scale.set(1, 0.62, 1); dummy.updateMatrix();
-      archInst.setMatrixAt(aIdx, dummy.matrix);
-      dummy.position.set(s.pos.x, s.pos.y + 9.8, s.pos.z);
-      dummy.scale.set(1, 1, 1); dummy.updateMatrix();
-      ledInst.setMatrixAt(aIdx++, dummy.matrix);
+      dummy.position.set(s.pos.x, s.pos.y + wallH - 0.85, s.pos.z);
+      dummy.rotation.set(0, yaw, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix();
+      ledInst.setMatrixAt(lIdx++, dummy.matrix);
     }
-    archInst.count = aIdx; ledInst.count = aIdx;
-    archInst.instanceMatrix.needsUpdate = true;
+    ledInst.count = lIdx;
     ledInst.instanceMatrix.needsUpdate = true;
-    trackGroup.add(archInst, ledInst);
+    trackGroup.add(ledInst);
   }
 
   // --- 12. Shimmering Infield Lake (Silverstone, Melbourne, Montreal!) ---

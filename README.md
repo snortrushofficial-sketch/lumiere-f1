@@ -1,11 +1,36 @@
-# LUMIERE — Mobile F1 Racing Game (6-Layer Realism + Pro UI/UX Build)
+# LUMIERE — Mobile F1 Racing Game (Monaco Real OSM + DEM Pilot)
 
 A mobile F1 racing game built with **Vite**, **Three.js**, **5 real Poly Haven CC0 scanned 3D GLB models** (`old_tyre`, `concrete_road_barrier_02`, `rock_07`, `Barrel_01`, `fern_02`) + real F1 car GLB (`rb22.glb` CC BY 4.0), **full PBR materials across track & props**, **instanced cones/barriers/tyres/trees/crowd**, **real-time GLSL volumetric 3D drifting clouds**, **Poly Haven CC0 1K `asphalt_track` / `worn_corrugated_iron` / `concrete_layers` textures**, **17 stereo 44.1 kHz per-gear WAV sounds + kerb rumble + cockpit EQ**, **8 separate dark-carbon motorsport UI screens**, **24 Formula 1 Grand Prix circuits**, and an offline **Android WebView APK**.
 
-> **Direct APK Download (`lumiere-real-debug.apk`, 61 MB — 6-layer realism + pro UI/UX + real physics):**
-> https://github.com/snortrushofficial-sketch/lumiere-f1/raw/main/releases/lumiere-real-debug.apk
+> **Direct APK Download (`lumiere-monaco-osm-debug.apk`, 61 MB — Monaco real OpenStreetMap layout + AWS Terrarium DEM terrain pilot):**
+> https://github.com/snortrushofficial-sketch/lumiere-f1/raw/main/releases/lumiere-monaco-osm-debug.apk
 >
-> *(Only the latest two APKs are kept in `releases/`: `lumiere-ui-debug.apk` and `lumiere-real-debug.apk`. `dist/` and future `releases/*.apk` are gitignored.)*
+> *(Only the latest two APKs are kept in `releases/`: `lumiere-real-debug.apk` and `lumiere-monaco-osm-debug.apk`. `dist/` and future `releases/*.apk` are gitignored.)*
+
+---
+
+## Latest Build: `lumiere-monaco-osm-debug.apk` (Monaco Real Map Data Pilot — 1 Track Only)
+- **Real OpenStreetMap Circuit Layout (`scripts/build_osm_monaco.py`, `src/data/monacoOsm.json`):**
+  - Fetched live from the official **OpenStreetMap API** (`relation/148194`, **41 main ways, 413 raw nodes, `3,324.9 m` arc length** vs `3,337 m` official FIA Circuit de Monaco) — zero hand-guessing!
+  - Scaled uniformly at **`1.40×` (`4,586 m` in-game)** with `effScale = 1.0` in [`src/track.js`](src/track.js) so tight street-circuit barriers never overlap and road coordinates match the terrain DEM **1:1 meter-for-meter**.
+  - **Credit:** Circuit de Monaco layout **© OpenStreetMap contributors** ([ODbL](https://opendatacommons.org/licenses/odbl/), [relation 148194](https://www.openstreetmap.org/relation/148194)).
+- **Real Elevation & Coastline Relief (AWS Open Data Terrarium DEM Tiles):**
+  - Sampled **`33×33` surrounding elevation grid** (free SRTM / EU-DEM / Copernicus tiles, no API key): track rises from **`0.0 m` harbourfront → `+38.1 m` Casino Square**, while **La Turbie / Tête de Chien cliffs** climb to **`+177.1 m`** behind Monte Carlo and **Port Hercule / Mediterranean Sea** sits naturally below `0 m`.
+  - Bilinear DEM blending in [`src/track.js`](src/track.js) keeps a safe flat road apron (`dist < 42 m`) before transitioning smoothly into exact real hillside and sea-basin heights.
+- **Monaco Harbour, Buildings & Continuous Louis II Tunnel ([`src/trackProps.js`](src/trackProps.js), [`src/trackLandmarks.js`](src/trackLandmarks.js)):**
+  - Upgraded the **Louis II Tunnel** to a **single continuous 1-draw-call arched concrete tube** with warm overhead sodium-white LED strips — zero rib gaps, zero sky leak, zero clipping.
+  - Guarded trees, bushes, grass tufts, boulders, ferns, and buildings against spawning in the sea basin, and sank Monte Carlo hillside apartments deeper into steep slopes so zero corners float.
+  - Anchored 12 luxury yachts inside the real Port Hercule water basin plus the red-and-white breakwater lighthouse.
+  - Fixed 360° sky-dome vertical seam using `THREE.MirroredRepeatWrapping`.
+  - Added full **© OpenStreetMap contributors** and **AWS Open Data Terrarium Terrain Tiles** attribution inside the in-game Asset Credits modal (`index.html`).
+  - **Other 23 tracks untouched** pending approval of Monaco!
+- **Verified (`960×432`, Headless Chromium SwiftShader):**
+  - `CONSOLE/PAGE ERRORS: 0`, `CREDITS OSM+DEM CHECK: True`
+  - Monaco full lap: **`83.52 s`**, `totalLengthM: 4586`, `elev: -0.1 → +38.1 m`, `playerTopKmh: 289.6`, `aiMaxTopKmh: 286.6`, `drsActivations: 2`
+  - Steering (`67 ms`): `wheelDeg: 31.3°`, `yawRateDegS: 109.4°/s` | Wall stress: `clippedWall: false`, `stuckWall: false`, `kerbDeltaM: 0.064` | Ghost AI: `0.364` | `minTreeDistM: 23.8`
+  - Draw calls/tris: **`152` calls, `349,877` tris** (Standard) / **`147` calls, `206,272` tris** (Low GFX)
+  - Honest SwiftShader CPU FPS: **`25–30 FPS`** start, **`20–21 FPS`** climb/cockpit, **`29 FPS`** Low GFX (Moto G45 Adreno 619 GPU will run significantly faster).
+  - Spa regression check: `completedLap: true`, `40.98 s`.
 
 ---
 

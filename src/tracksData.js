@@ -3,6 +3,8 @@
 // Convention: Start/finish straight runs along +Z through (0, 0, 0) from z <= -120 to z >= +110
 // so all 12 staggered grid slots (z = -10..-98) sit straight on the main straight on EVERY track.
 
+import monacoOsm from './data/monacoOsm.json';
+
 export const TRACKS = [
   {
     id: 'bahrain', name: 'Bahrain Grand Prix', shortName: 'Bahrain', city: 'Sakhir', country: 'Bahrain',
@@ -117,17 +119,15 @@ export const TRACKS = [
     id: 'monaco', name: 'Monaco Grand Prix', shortName: 'Monaco', city: 'Monte Carlo', country: 'Monaco',
     flag: { type: 'h', colors: ['#ce1126', '#ffffff'] },
     biome: 'monaco', defaultWeather: 'sunny', kerbStyle: 'red_white',
-    lengthLabel: '3.34 km', elevLabel: '38 m', cornersLabel: '19',
+    lengthLabel: '3.33 km', elevLabel: '38 m DEM', cornersLabel: '19',
+    isOsmReal: true, osmCredit: '© OpenStreetMap contributors',
     grassTex: '/textures/grass_coastal.jpg', treeTex: '/textures/pbr/tree_palm.png', treeScale: 0.92,
     hillPalette: { lush: 0x5c7c52, meadow: 0x8a9276, moss: 0x486240, rock: 0xb7ab98 },
     bannerColor: '#ce1126', bannerAccent: '#ffffff',
     hasTunnel: true,
     theme: { barrier: 0xdc2626, roof: 0xfef2f2, pit: 0xfff7ed, verge: 0x64748b, asphalt: 0xbec4ca, kerbTint: 0xffffff, stand: 0xbe123c },
-    controlPoints: [
-      [0,0,0],[0,0,122],[-36,5,172],[-82,11,150],[-130,15,120],[-175,16,66],
-      [-212,12,8],[-182,6,-26],[-228,3,-72],[-195,2,-136],[-128,1,-162],
-      [-82,1,-118],[-46,0,-168],[-14,0,-138],[0,0,-116],
-    ],
+    demTerrain: monacoOsm.terrain,
+    controlPoints: monacoOsm.controlPoints,
   },
   {
     id: 'portimao', name: 'Portuguese Grand Prix', shortName: 'Portugal', city: 'Portimão', country: 'Portugal',

@@ -9,6 +9,7 @@ import { createF1CarRig, createInstancedAIFleet } from './carModel.js';
 import { createCarState, resetCarToGrid, stepCarPhysics, resolveCarCollisions, updateGhostOpacity, updateSlipstream, tryActivateDrs, getCarVectors } from './physics.js';
 import { computeAIInput } from './ai.js';
 import { EngineAudio } from './audio.js';
+import { preloadCC0Models } from './cc0Models.js';
 import {
   CAR_NUMBERS, F1_POINTS, MEDAL_DEFS,
   loadProfile, saveProfile, recordRaceResult, getLevelInfo,
@@ -980,9 +981,9 @@ async function buildWorld() {
   loadingStatus.textContent = `Loading ${tDef.name} (${wDef.label})…`;
 
   try {
-    await loadWeatherHDRI(wDef);
+    await Promise.all([loadWeatherHDRI(wDef), preloadCC0Models()]);
   } catch (err) {
-    console.warn('HDRI load fallback:', err);
+    console.warn('Asset preload fallback:', err);
   }
   applyGraphicsAndWeather();
   updateCameraLabels();
@@ -2093,7 +2094,7 @@ function tick(now) {
       prevPlayerDrs = Boolean(ps.drsActive);
       playerEntry.rig.syncVisuals(ps, cameraMode, true, isSunset);
       const nearGrandstand = ps.progress < 0.08 || ps.progress > 0.90;
-      audio.update(ps.speed, ps.throttle, raceActive, ps.yawRate || 0, ps.surface, wDef.isWet, ps.gear || speedToGear(ps.speed), ps.drsActive, nearGrandstand, ps.rpm || 0, ps.slipstream || 0);
+      audio.update(ps.speed, ps.throttle, raceActive, ps.yawRate || 0, ps.surface, wDef.isWet, ps.gear || speedToGear(ps.speed), ps.drsActive, nearGrandstand, ps.rpm || 0, ps.slipstream || 0, cameraMode);
       if (ps.finished && mode === 'racing') showFinish();
     }
     if (aiFleet) aiFleet.syncFleet(aiStates, isSunset);
@@ -2104,6 +2105,7 @@ function tick(now) {
   updateWeatherParticles(rawDt);
   updateCamera(rawDt);
   if (track?.updateVegetationLOD) track.updateVegetationLOD(camera.position.x, camera.position.z);
+  if (track?.updateClouds) track.updateClouds(rawDt);
   if (!isLowGfx && playerEntry) {
     const p = playerEntry.state;
     const sp = getWeatherDef().sunPos;

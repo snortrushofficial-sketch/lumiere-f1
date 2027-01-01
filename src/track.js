@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { TRACK_WIDTH, KERB_WIDTH, RUNOFF_WIDTH, CAR_SPEC, TRACKS, WEATHERS } from './config.js';
 import { buildBiomeAndProps } from './trackProps.js';
+import { buildVolumetricClouds } from './volumetricClouds.js';
 
 const NUM_SAMPLES = 720;
 
@@ -470,6 +471,11 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
   skyDome.name = 'cloud_sky_dome';
   trackGroup.add(skyDome);
 
+  // Volumetric-style 3D drifting FBM cloud shell (Standard mode; Low GFX skips for max FPS!)
+  const volClouds = isLowGfx ? null : buildVolumetricClouds(weatherDef, trackCx, trackCz);
+  if (volClouds) trackGroup.add(volClouds.mesh);
+  const updateClouds = volClouds ? volClouds.update : () => {};
+
   // Visible glowing sun disc + atmospheric halo in Sunny & Sunset!
   if (weatherDef.id === 'sunny' || weatherDef.id === 'sunset') {
     const isSet = weatherDef.id === 'sunset';
@@ -700,11 +706,11 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
     : new THREE.MeshStandardMaterial({
         map: asphaltDiff,
         normalMap: asphaltNor,
-        normalScale: new THREE.Vector2(isWet ? 0.25 : 1.05, isWet ? 0.25 : 1.05),
+        normalScale: new THREE.Vector2(isWet ? 0.25 : 1.28, isWet ? 0.25 : 1.28),
         roughnessMap: isWet ? null : asphaltRough,
-        roughness: isWet ? 0.12 : isNight ? 0.62 : 0.86,
-        metalness: isWet ? 0.42 : isNight ? 0.12 : 0.05,
-        envMapIntensity: isWet ? 1.85 : isNight ? 0.95 : 0.72,
+        roughness: isWet ? 0.11 : isNight ? 0.60 : 0.84,
+        metalness: isWet ? 0.46 : isNight ? 0.14 : 0.06,
+        envMapIntensity: isWet ? 1.95 : isNight ? 1.0 : 0.80,
         color: roadColor,
       });
   trackGroup.add(buildRibbon(halfW, -halfW, 0.0, 2.5, 5.4, roadMat, 'track_asphalt', true));
@@ -973,11 +979,11 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
     : new THREE.MeshStandardMaterial({
         map: metalDiff,
         normalMap: metalNor,
-        normalScale: new THREE.Vector2(0.8, 0.8),
+        normalScale: new THREE.Vector2(1.15, 1.15),
         roughnessMap: metalRough,
-        roughness: 0.48,
-        metalness: 0.58,
-        envMapIntensity: 0.85,
+        roughness: 0.40,
+        metalness: 0.72,
+        envMapIntensity: 1.05,
         color: barrierColor,
         side: THREE.DoubleSide,
       });
@@ -1037,7 +1043,9 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
     const postCount = Math.floor(NUM_SAMPLES / postStep) * 2;
     const postInst = new THREE.InstancedMesh(
       new THREE.BoxGeometry(0.11, 3.6, 0.11),
-      new THREE.MeshLambertMaterial({ color: 0x3b4452 }),
+      isLowGfx
+        ? new THREE.MeshLambertMaterial({ color: 0x3b4452 })
+        : new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.36, metalness: 0.78 }),
       postCount
     );
     const dummy = new THREE.Object3D();
@@ -1059,7 +1067,9 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
 
   // --- 8. Steel Lattice Truss Start/Finish Gantry (1 InstancedMesh draw call!) ---
   const gantry = new THREE.Group();
-  const gantrySteel = new THREE.MeshLambertMaterial({ color: 0x475569 });
+  const gantrySteel = isLowGfx
+    ? new THREE.MeshLambertMaterial({ color: 0x475569 })
+    : new THREE.MeshStandardMaterial({ color: 0x526070, roughness: 0.34, metalness: 0.80, envMapIntensity: 1.05 });
   const pillarX = barrierOffset + 1.5;
   const gBoxes = [];
   for (const sx of [-pillarX, pillarX]) {
@@ -1133,7 +1143,12 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
   const baseBlock = new THREE.Mesh(new THREE.BoxGeometry(12, 3.6, 128), concreteMat);
   baseBlock.position.set(standX, 1.8, -32); standGroup.add(baseBlock);
   const deckGeo = new THREE.PlaneGeometry(128, 12.2); deckGeo.rotateY(-Math.PI / 2);
-  const crowdDeck = new THREE.Mesh(deckGeo, new THREE.MeshLambertMaterial({ map: crowdTex }));
+  const crowdDeck = new THREE.Mesh(
+    deckGeo,
+    isLowGfx
+      ? new THREE.MeshLambertMaterial({ map: crowdTex })
+      : new THREE.MeshStandardMaterial({ map: crowdTex, roughness: 0.94, metalness: 0.0 })
+  );
   crowdDeck.rotation.z = -0.36; crowdDeck.position.set(standX - 1.2, 7.6, -32); standGroup.add(crowdDeck);
 
   // Soft roof-overhang shadow gradient band draped cleanly across upper crowd rows
@@ -1613,6 +1628,6 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
   scene.add(trackGroup);
   return {
     def: trackDef, curve, samples, numSamples: NUM_SAMPLES, totalLength, ds, gridSlots, barrierOffset, drsZones,
-    findClosestSample, querySurface, distanceToCenterline, updateVegetationLOD, vegStats,
+    findClosestSample, querySurface, distanceToCenterline, updateVegetationLOD, updateClouds, vegStats,
   };
 }

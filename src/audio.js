@@ -291,7 +291,7 @@ export class EngineAudio {
     } catch {}
   }
 
-  update(speedMs, throttle, active, yawRateRad = 0, surface = 'asphalt', isWet = false, gearLabel = 'N', drsActive = false, nearGrandstand = false, liveRpm = 0, slipstream = 0) {
+  update(speedMs, throttle, active, yawRateRad = 0, surface = 'asphalt', isWet = false, gearLabel = 'N', drsActive = false, nearGrandstand = false, liveRpm = 0, slipstream = 0, cameraMode = 'chase') {
     if (!this.ready || !this.ctx) return;
     if (this.ctx.state === 'suspended' && active && this.enabled) {
       this.ctx.resume().catch(() => {});
@@ -344,6 +344,8 @@ export class EngineAudio {
     const latG = Math.abs(yawRateRad * absSpd);
     const slip = Math.max(0, Math.min(1, (latG - 16.5) / 25.0)) * (absSpd > 8 ? 1 : 0);
     const offTrack = surface === 'grass' || surface === 'gravel';
+    const onKerb = surface === 'kerb' && absSpd > 6;
+    const isCockpit = cameraMode === 'cockpit';
     const windRatio = Math.max(0, Math.min(1, (kmh - 70) / 260));
     const towBoost = Math.max(0, Math.min(1, slipstream || 0));
 
@@ -367,21 +369,29 @@ export class EngineAudio {
         this.gearNodes[gi].src.playbackRate.setTargetAtTime(rate, now, 0.03);
       }
 
-      const filterHz = 950 + throttle * 3200 + rpmFrac * 2400 + (drsActive ? 900 : 0);
+      const eqScale = isCockpit ? 0.84 : 1.0;
+      const filterHz = (950 + throttle * 3200 + rpmFrac * 2400 + (drsActive ? 900 : 0)) * eqScale;
       this.sampleEngineFilter.frequency.setTargetAtTime(filterHz, now, 0.035);
       const busVol = (activeGearIdx === 0 ? 0.14 : (0.16 + throttle * 0.22 + rpmFrac * 0.10)) * shiftCut;
       this.sampleEngineBus.gain.setTargetAtTime(busVol, now, 0.025);
 
-      // Stereo tyre screech & gravel rumble loops
+      // Stereo tyre screech, off-track gravel rumble & pulsing kerb chatter
       this.screechLoop.playbackRate.setTargetAtTime((isWet ? 0.78 : 0.94) + slip * 0.24, now, 0.04);
       this.screechLoopGain.gain.setTargetAtTime(offTrack ? 0 : slip * (isWet ? 0.12 : 0.22), now, 0.04);
-      this.gravelLoop.playbackRate.setTargetAtTime(surface === 'gravel' ? 0.95 + (absSpd / 55) * 0.35 : 0.72 + (absSpd / 55) * 0.25, now, 0.05);
-      this.gravelLoopGain.gain.setTargetAtTime(offTrack && absSpd > 5 ? Math.min(0.28, (absSpd / 40) * 0.28) : 0, now, 0.05);
+      if (onKerb) {
+        const pulse = 0.65 + 0.35 * Math.sin(now * 238);
+        this.gravelLoop.playbackRate.setTargetAtTime(0.46 + Math.min(0.28, (absSpd / 75) * 0.28), now, 0.025);
+        this.gravelLoopGain.gain.setTargetAtTime(Math.min(0.22, (absSpd / 45) * 0.18) * pulse, now, 0.02);
+      } else {
+        this.gravelLoop.playbackRate.setTargetAtTime(surface === 'gravel' ? 0.95 + (absSpd / 55) * 0.35 : 0.72 + (absSpd / 55) * 0.25, now, 0.05);
+        this.gravelLoopGain.gain.setTargetAtTime(offTrack && absSpd > 5 ? Math.min(0.28, (absSpd / 40) * 0.28) : 0, now, 0.05);
+      }
 
-      // Stereo aero wind & grandstand crowd ambience (+ slipstream turbulent rush!)
+      // Stereo aero wind & grandstand crowd ambience (+ cockpit helmet wind & slipstream rush!)
+      const windMult = isCockpit ? 1.15 : 1.0;
       this.windLoop.playbackRate.setTargetAtTime(0.75 + windRatio * (drsActive ? 0.65 : 0.45) + towBoost * 0.22, now, 0.06);
-      this.windLoopGain.gain.setTargetAtTime(windRatio * windRatio * (drsActive ? 0.26 : 0.18) + towBoost * 0.09, now, 0.05);
-      this.crowdLoopGain.gain.setTargetAtTime(nearGrandstand ? 0.11 : 0.025, now, 0.35);
+      this.windLoopGain.gain.setTargetAtTime((windRatio * windRatio * (drsActive ? 0.26 : 0.18) + towBoost * 0.09) * windMult, now, 0.05);
+      this.crowdLoopGain.gain.setTargetAtTime(nearGrandstand ? (isCockpit ? 0.08 : 0.125) : 0.025, now, 0.35);
       return;
     }
 

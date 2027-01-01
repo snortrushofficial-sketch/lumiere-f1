@@ -1,15 +1,32 @@
-# LUMIERE — Mobile F1 Racing Game (Pro UI/UX + Real Physics + HD Build)
+# LUMIERE — Mobile F1 Racing Game (6-Layer Realism + Pro UI/UX Build)
 
-A mobile F1 racing game built with **Vite**, **Three.js**, **24 distinct Formula 1 Grand Prix circuits**, **8 separate dark-carbon motorsport UI screens** (Main Menu, interactive Garage, 24-round Career Championship, Region-filtered Track Select, focused Race Setup, 4-tab Settings, Stats & History, Reward + Podium + 16-car Results + Confirm modals), **real F1 weight-transfer / slipstream / thermal physics**, **titanium floor sparks, tyre smoke, exhaust shift flames & glowing carbon brake discs**, **15-LED RPM shift strip & live G-force dot**, **2K PBR photo textures**, **17 real stereo 44.1 kHz per-gear WAV audio assets**, **12 selectable player liveries**, **16-car fair grid**, **14,500+ instanced vegetation**, **18 batched grandstands**, and an offline **Android WebView APK**.
+A mobile F1 racing game built with **Vite**, **Three.js**, **5 real Poly Haven CC0 scanned 3D GLB models** (`old_tyre`, `concrete_road_barrier_02`, `rock_07`, `Barrel_01`, `fern_02`) + real F1 car GLB (`rb22.glb` CC BY 4.0), **full PBR materials across track & props**, **instanced cones/barriers/tyres/trees/crowd**, **real-time GLSL volumetric 3D drifting clouds**, **Poly Haven CC0 1K `asphalt_track` / `worn_corrugated_iron` / `concrete_layers` textures**, **17 stereo 44.1 kHz per-gear WAV sounds + kerb rumble + cockpit EQ**, **8 separate dark-carbon motorsport UI screens**, **24 Formula 1 Grand Prix circuits**, and an offline **Android WebView APK**.
 
-> **Direct APK Download (`lumiere-ui-debug.apk`, 61 MB — full pro UI/UX + real physics + HD assets):**
-> https://github.com/snortrushofficial-sketch/lumiere-f1/raw/main/releases/lumiere-ui-debug.apk
+> **Direct APK Download (`lumiere-real-debug.apk`, 61 MB — 6-layer realism + pro UI/UX + real physics):**
+> https://github.com/snortrushofficial-sketch/lumiere-f1/raw/main/releases/lumiere-real-debug.apk
 >
-> *(Only the latest two APKs are kept in `releases/`: `lumiere-pro-debug.apk` and `lumiere-ui-debug.apk`. `dist/` and future `releases/*.apk` are gitignored.)*
+> *(Only the latest two APKs are kept in `releases/`: `lumiere-ui-debug.apk` and `lumiere-real-debug.apk`. `dist/` and future `releases/*.apk` are gitignored.)*
 
 ---
 
-## What Changed in `lumiere-ui-debug.apk` (Full Pro F1 UI/UX Redesign)
+## What Changed in `lumiere-real-debug.apk` (6 Realism Layers)
+1. **Layer 1 — Real CC0 3D GLB Models ([`src/cc0Models.js`](src/cc0Models.js), [`src/trackProps.js`](src/trackProps.js)):**
+   - Replaced boxy cylinders/dodecahedra with 5 real **Poly Haven CC0 1.0** scanned GLB models optimized via `@gltf-transform/cli` + `meshoptimizer` (`909 KB` total): `cc0_tyre.glb` (`720` tris), `cc0_barrier.glb` (`376` tris), `cc0_boulder.glb` (`296` tris), `cc0_barrel.glb` (`733` tris), `cc0_fern.glb` (`686` tris).
+2. **Layer 2 — Full PBR Materials ([`src/track.js`](src/track.js), [`src/trackProps.js`](src/trackProps.js)):**
+   - Upgraded `asphalt`, corrugated steel `Armco` barriers (`metalness: 0.72`, `roughness: 0.40`), `fence posts`, `gantry steel`, `marshal huts`, `pit crew`, `motorhomes`, `corner grandstands`, and `crowd deck` from flat `MeshLambertMaterial` → balanced `MeshStandardMaterial` (natural daylight sheen, zero plastic glare).
+3. **Layer 3 — Instancing & Mobile Triangle Budget ([`src/trackProps.js`](src/trackProps.js)):**
+   - Every repeat prop is an `InstancedMesh` (including 96 new reflective braking-zone **racing cones**!). Tuned CC0 instance counts (`44×3` tyre stacks, `85` 3D ferns, `0.68×` pit-wall Jersey barrier height) cutting triangles **`431k → 346k`** in just **`160–177` draw calls** (`192k` tris in Low GFX!).
+4. **Layer 4 — Volumetric / 3D Drifting Clouds ([`src/volumetricClouds.js`](src/volumetricClouds.js)):**
+   - Added a **1-draw-call GLSL FBM dual-layer drifting cloud dome** with sun forward-scattering, silver-lining glow, and underside self-shadowing (auto-skipped in Low GFX mode so FPS stays first!).
+5. **Layer 5 — Genuine CC0 Photorealistic 1K PBR Textures (`public/textures/pbr/`):**
+   - Downloaded real **Poly Haven CC0 1.0** photographed 1K sets: `asphalt_track` (FIA Grade 1 racing tarmac!), `worn_corrugated_iron` (weathered Armco steel replacing `24 KB` synthetic map!), and `concrete_layers` (poured concrete).
+6. **Layer 6 — Sound Effects & Acoustic Mix ([`src/audio.js`](src/audio.js)):**
+   - Added **pulsing kerb rumble** when riding kerbs + **cockpit vs chase EQ spatialization** (warmer exhaust + helmet wind rush in cockpit, crisp open-air crack + wider crowd roar in chase) over our 17 open-source 44.1 kHz stereo WAV files (`scripts/build_engine_audio.py`).
+- **Verified (`960×432`, Headless Chromium SwiftShader):** `0` errors, **`67 ms`** steering full lock, Spa (`40.98 s`, `160` calls), Monza (`37.57 s`, `168` calls), Monaco (`38.68 s`, `177` calls), zero wall clipping, Ghost AI (`0.364`), SwiftShader **`22–32 FPS`** Standard / **`26 FPS`** Low GFX.
+
+---
+
+## Previous Build: `lumiere-ui-debug.apk` (Full Pro F1 UI/UX Redesign)
 - **8 Separate Dark-Carbon Motorsport Screens (`index.html`, `src/style.css`, `src/main.js`, [`src/profile.js`](src/profile.js)):**
   - **Main Menu:** Big live 3D F1 car centerpiece, original LUMIERE black/white/crimson emblem, top-left **Driver Profile Card** (`#num`, name, `LVL`, XP bar, season points & wins), bottom-left **Next Grand Prix Event Card**, clean nav rail (`GARAGE` · `CAREER` · `TRACKS` · `SETUP`), bold crimson `RACE` button.
   - **Garage / Car Customization:** Interactive 3D showroom with **drag-to-rotate** orbit camera, shared fair-spec chips (`315 / 337 DRS`, `5.1 G`, `46/54`), scrollable bottom dock with **12 liveries** and **15 car numbers (`#1–#99`)**.

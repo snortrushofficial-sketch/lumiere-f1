@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { buildTrackLandmark } from './trackLandmarks.js';
+import { getCC0Models } from './cc0Models.js';
 
 function mulberry32(a) {
   return function () {
@@ -125,7 +126,9 @@ export function buildBiomeAndProps({
   // --- 1. Big LED Race Screens (4 iconic gantry screens per track!) ---
   const screenTex = getBigScreenTex(trackDef);
   const screenMat = new THREE.MeshBasicMaterial({ map: screenTex, side: THREE.DoubleSide });
-  const trussMat = new THREE.MeshLambertMaterial({ color: 0x334155 });
+  const trussMat = isLowGfx
+    ? new THREE.MeshLambertMaterial({ color: 0x334155 })
+    : new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.36, metalness: 0.78, envMapIntensity: 1.0 });
   const screenIndices = [
     Math.round(numSamples * 0.08),
     Math.round(numSamples * 0.28),
@@ -163,8 +166,8 @@ export function buildBiomeAndProps({
     if (marshalPositions.length >= (isLowGfx ? 10 : 16)) break;
   }
   if (marshalPositions.length > 0) {
-    const hutInst = new THREE.InstancedMesh(new THREE.BoxGeometry(2.6, 2.5, 2.6), new THREE.MeshLambertMaterial({ color: 0xe2e8f0 }), marshalPositions.length);
-    const roofInst = new THREE.InstancedMesh(new THREE.BoxGeometry(3.0, 0.34, 3.0), new THREE.MeshLambertMaterial({ color: 0xf97316 }), marshalPositions.length);
+    const hutInst = new THREE.InstancedMesh(new THREE.BoxGeometry(2.6, 2.5, 2.6), isLowGfx ? new THREE.MeshLambertMaterial({ color: 0xe2e8f0 }) : new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.86, metalness: 0.05 }), marshalPositions.length);
+    const roofInst = new THREE.InstancedMesh(new THREE.BoxGeometry(3.0, 0.34, 3.0), isLowGfx ? new THREE.MeshLambertMaterial({ color: 0xf97316 }) : new THREE.MeshStandardMaterial({ color: 0xea580c, roughness: 0.42, metalness: 0.45 }), marshalPositions.length);
     marshalPositions.forEach((mp, idx) => {
       const hLift = mp.isTall ? 3.2 : 1.25;
       dummy.position.set(mp.pos.x, mp.pos.y + hLift, mp.pos.z);
@@ -178,29 +181,135 @@ export function buildBiomeAndProps({
     trackGroup.add(hutInst, roofInst);
   }
 
-  // --- 3. Tyre Stacks flush along outside hairpin barrier walls (1 InstancedMesh draw call, never clips cars!) ---
+  // --- 3. Real CC0 3D Scanned Tyre Stacks, Jersey Barriers, Safety Barrels & Racing Cones (ALL Instanced!) ---
+  const cc0 = getCC0Models();
   const tyreMats = [];
-  for (let i = 0; i < numSamples; i += 4) {
+  for (let i = 0; i < numSamples; i += 6) {
     const s = samples[i];
-    if (!s.isHairpin && s.absCurvature < 0.010) continue;
+    if (!s.isHairpin && s.absCurvature < 0.011) continue;
     const side = s.curvature >= 0 ? -1 : 1; // outside of corner
     const p = new THREE.Vector3().copy(s.pos).addScaledVector(s.left, side * (barrierOffset + 0.15));
-    tyreMats.push({ x: p.x, y: p.y + 0.58, z: p.z, red: (i / 4) % 2 === 0 });
-    if (tyreMats.length >= 120) break;
+    tyreMats.push({ x: p.x, y: p.y, z: p.z, yaw: Math.atan2(s.flatTan.x, s.flatTan.z) });
+    if (tyreMats.length >= (isLowGfx ? 28 : 44)) break;
   }
   if (tyreMats.length > 0) {
-    const tyreGeo = new THREE.CylinderGeometry(0.62, 0.62, 1.15, 8);
-    const tyreInst = new THREE.InstancedMesh(tyreGeo, new THREE.MeshLambertMaterial({ color: 0xffffff }), tyreMats.length);
-    tyreMats.forEach((tm, idx) => {
-      dummy.position.set(tm.x, tm.y, tm.z);
-      dummy.rotation.set(0, 0, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix();
-      tyreInst.setMatrixAt(idx, dummy.matrix);
-      tint.setHex(tm.red ? 0xdc2626 : 0xf1f5f9);
-      tyreInst.setColorAt(idx, tint);
+    if (cc0.tyre) {
+      // Real scanned old_tyre.glb (CC0 1.0) stacked cleanly in 1 InstancedMesh draw call!
+      const stackH = isLowGfx ? 2 : 3;
+      const tScale = 1.65 / Math.max(0.2, cc0.tyre.size.x);
+      const layerStep = cc0.tyre.size.y * tScale * 0.94;
+      const tyreInst = new THREE.InstancedMesh(cc0.tyre.geometry, cc0.tyre.material, tyreMats.length * stackH);
+      let idx = 0;
+      tyreMats.forEach((tm) => {
+        for (let h = 0; h < stackH; h++) {
+          dummy.position.set(tm.x, tm.y + h * layerStep, tm.z);
+          dummy.rotation.set(0, tm.yaw + h * 0.7, 0);
+          dummy.scale.set(tScale, tScale, tScale);
+          dummy.updateMatrix();
+          tyreInst.setMatrixAt(idx++, dummy.matrix);
+        }
+      });
+      tyreInst.count = idx;
+      tyreInst.instanceMatrix.needsUpdate = true;
+      trackGroup.add(tyreInst);
+    } else {
+      const tyreGeo = new THREE.CylinderGeometry(0.62, 0.62, 1.15, 8);
+      const tyreInst = new THREE.InstancedMesh(tyreGeo, new THREE.MeshStandardMaterial({ color: 0x20232a, roughness: 0.92 }), tyreMats.length);
+      tyreMats.forEach((tm, idx) => {
+        dummy.position.set(tm.x, tm.y + 0.58, tm.z);
+        dummy.rotation.set(0, 0, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix();
+        tyreInst.setMatrixAt(idx, dummy.matrix);
+      });
+      tyreInst.instanceMatrix.needsUpdate = true;
+      trackGroup.add(tyreInst);
+    }
+  }
+
+  // Real CC0 Concrete Jersey Road Barriers (concrete_road_barrier_02.glb) — authentic F1 pit-wall height
+  if (cc0.barrier) {
+    const barPlacements = [];
+    for (let z = -96; z <= 32; z += 4.2) {
+      barPlacements.push({ x: -17.3, y: 0, z, yaw: Math.PI * 0.5, scaleY: 0.68 });
+    }
+    for (let i = 20; i < numSamples; i += 14) {
+      const s = samples[i];
+      if (!s.isCorner || s.absCurvature < 0.011) continue;
+      const side = s.curvature >= 0 ? -1 : 1;
+      const p = new THREE.Vector3().copy(s.pos).addScaledVector(s.left, side * (barrierOffset + 1.45));
+      if (distanceToCenterline(p.x, p.z) < barrierOffset + 1.0) continue;
+      barPlacements.push({ x: p.x, y: p.y, z: p.z, yaw: Math.atan2(s.flatTan.x, s.flatTan.z) + Math.PI * 0.5, scaleY: 0.85 });
+      if (barPlacements.length >= (isLowGfx ? 40 : 72)) break;
+    }
+    if (barPlacements.length > 0) {
+      const bScale = 3.2 / Math.max(0.5, cc0.barrier.size.x, cc0.barrier.size.z);
+      const bInst = new THREE.InstancedMesh(cc0.barrier.geometry, cc0.barrier.material, barPlacements.length);
+      barPlacements.forEach((bp, idx) => {
+        dummy.position.set(bp.x, bp.y - 0.04, bp.z);
+        dummy.rotation.set(0, bp.yaw, 0);
+        dummy.scale.set(bScale, bScale * bp.scaleY, bScale);
+        dummy.updateMatrix();
+        bInst.setMatrixAt(idx, dummy.matrix);
+      });
+      bInst.instanceMatrix.needsUpdate = true;
+      trackGroup.add(bInst);
+    }
+  }
+
+  // Real CC0 Steel Safety Barrels (Barrel_01.glb) at marshal posts & pit garage bays
+  if (cc0.barrel) {
+    const barrelPts = [];
+    for (let z = -78; z <= 18; z += 14) {
+      barrelPts.push({ x: -24.5, y: 0, z, yaw: rand() * Math.PI * 2 });
+      barrelPts.push({ x: -24.5, y: 0, z: z + 1.15, yaw: rand() * Math.PI * 2 });
+    }
+    marshalPositions.forEach((mp) => {
+      barrelPts.push({ x: mp.pos.x + 1.9, y: mp.pos.y, z: mp.pos.z + 1.1, yaw: rand() * Math.PI * 2 });
     });
-    tyreInst.instanceMatrix.needsUpdate = true;
-    if (tyreInst.instanceColor) tyreInst.instanceColor.needsUpdate = true;
-    trackGroup.add(tyreInst);
+    if (barrelPts.length > 0) {
+      const brScale = 1.02 / Math.max(0.3, cc0.barrel.size.y);
+      const brInst = new THREE.InstancedMesh(cc0.barrel.geometry, cc0.barrel.material, barrelPts.length);
+      barrelPts.forEach((bp, idx) => {
+        dummy.position.set(bp.x, bp.y, bp.z);
+        dummy.rotation.set(0, bp.yaw, 0);
+        dummy.scale.set(brScale, brScale, brScale);
+        dummy.updateMatrix();
+        brInst.setMatrixAt(idx, dummy.matrix);
+      });
+      brInst.instanceMatrix.needsUpdate = true;
+      trackGroup.add(brInst);
+    }
+  }
+
+  // Instanced Reflective Braking-Zone & Track-Limit Cones/Bollards (strictly outside kerbs, NEVER on road!)
+  {
+    const conePts = [];
+    for (let i = 10; i < numSamples; i += 10) {
+      const s = samples[i];
+      if (!s.isCorner && s.absCurvature < 0.008) continue;
+      const side = s.curvature >= 0 ? -1 : 1; // outside marker bollards
+      const px = s.pos.x + s.left.x * side * (barrierOffset - 0.65);
+      const pz = s.pos.z + s.left.z * side * (barrierOffset - 0.65);
+      if (distanceToCenterline(px, pz) < barrierOffset - 1.2) continue;
+      conePts.push({ x: px, y: s.pos.y, z: pz });
+      if (conePts.length >= (isLowGfx ? 40 : 96)) break;
+    }
+    if (conePts.length > 0) {
+      const cGeo = new THREE.ConeGeometry(0.24, 0.72, 8);
+      const bandGeo = new THREE.CylinderGeometry(0.11, 0.16, 0.16, 8);
+      const cMat = new THREE.MeshStandardMaterial({ color: 0xf97316, roughness: 0.42, metalness: 0.05 });
+      const bMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.25, metalness: 0.10, emissive: isNight ? 0x334155 : 0x000000 });
+      const cInst = new THREE.InstancedMesh(cGeo, cMat, conePts.length);
+      const cbInst = new THREE.InstancedMesh(bandGeo, bMat, conePts.length);
+      conePts.forEach((cp, idx) => {
+        dummy.position.set(cp.x, cp.y + 0.36, cp.z); dummy.rotation.set(0, 0, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix();
+        cInst.setMatrixAt(idx, dummy.matrix);
+        dummy.position.set(cp.x, cp.y + 0.44, cp.z); dummy.updateMatrix();
+        cbInst.setMatrixAt(idx, dummy.matrix);
+      });
+      cInst.instanceMatrix.needsUpdate = true;
+      cbInst.instanceMatrix.needsUpdate = true;
+      trackGroup.add(cInst, cbInst);
+    }
   }
 
   // --- 4. Pit Crew Figures & Team Hospitality Motorhomes along Pit Apron (instanced!) ---
@@ -208,8 +317,8 @@ export function buildBiomeAndProps({
     const crewCount = isLowGfx ? 24 : 48;
     const bodyGeo = new THREE.CylinderGeometry(0.24, 0.28, 1.35, 6);
     const headGeo = new THREE.SphereGeometry(0.22, 6, 5);
-    const crewBody = new THREE.InstancedMesh(bodyGeo, new THREE.MeshLambertMaterial({ color: 0xffffff }), crewCount);
-    const crewHead = new THREE.InstancedMesh(headGeo, new THREE.MeshLambertMaterial({ color: 0xf8fafc }), crewCount);
+    const crewBody = new THREE.InstancedMesh(bodyGeo, isLowGfx ? new THREE.MeshLambertMaterial({ color: 0xffffff }) : new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.78, metalness: 0.05 }), crewCount);
+    const crewHead = new THREE.InstancedMesh(headGeo, isLowGfx ? new THREE.MeshLambertMaterial({ color: 0xf8fafc }) : new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.22, metalness: 0.15 }), crewCount);
     const teamCols = [0xe62b2d, 0xea580c, 0x06b6d4, 0x1d4ed8, 0x065f46, 0xfacc15, 0xec4899, 0x7c3aed];
     for (let i = 0; i < crewCount; i++) {
       const z = -82 + (i / crewCount) * 96;
@@ -229,8 +338,8 @@ export function buildBiomeAndProps({
     // Paddock team hospitality motorhomes strictly behind pit building (x = -46..-39, zero road overlap!)
     if (!isLowGfx) {
       const mhCount = 6;
-      const mhInst = new THREE.InstancedMesh(new THREE.BoxGeometry(8.5, 5.2, 13.5), new THREE.MeshLambertMaterial({ color: 0xf1f5f9 }), mhCount);
-      const mhRoof = new THREE.InstancedMesh(new THREE.BoxGeometry(8.9, 0.55, 13.9), new THREE.MeshLambertMaterial({ color: 0xffffff }), mhCount);
+      const mhInst = new THREE.InstancedMesh(new THREE.BoxGeometry(8.5, 5.2, 13.5), new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.55, metalness: 0.20 }), mhCount);
+      const mhRoof = new THREE.InstancedMesh(new THREE.BoxGeometry(8.9, 0.55, 13.9), new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.35, metalness: 0.55 }), mhCount);
       for (let i = 0; i < mhCount; i++) {
         const mz = -78 + i * 17.5;
         const mx = -44.0;
@@ -264,12 +373,14 @@ export function buildBiomeAndProps({
     if (standSpots.length > 0) {
       const nS = standSpots.length;
       const crowdStripGeo = new THREE.PlaneGeometry(34, 6.2);
-      const crowdStripMat = new THREE.MeshBasicMaterial({ map: crowdTex, side: THREE.DoubleSide });
+      const crowdStripMat = isLowGfx
+        ? new THREE.MeshBasicMaterial({ map: crowdTex, side: THREE.DoubleSide })
+        : new THREE.MeshStandardMaterial({ map: crowdTex, roughness: 0.94, metalness: 0.0, side: THREE.DoubleSide });
       const baseGeo = new THREE.BoxGeometry(34.6, 2.2, 5.2);
       const roofGeo = new THREE.BoxGeometry(35.4, 0.45, 7.6);
-      const baseInst = new THREE.InstancedMesh(baseGeo, new THREE.MeshLambertMaterial({ color: trackDef.theme?.stand ?? 0x475569 }), nS);
+      const baseInst = new THREE.InstancedMesh(baseGeo, isLowGfx ? new THREE.MeshLambertMaterial({ color: trackDef.theme?.stand ?? 0x475569 }) : new THREE.MeshStandardMaterial({ color: trackDef.theme?.stand ?? 0x475569, roughness: 0.88, metalness: 0.08 }), nS);
       const crowdInst = new THREE.InstancedMesh(crowdStripGeo, crowdStripMat, nS);
-      const roofInst = new THREE.InstancedMesh(roofGeo, new THREE.MeshLambertMaterial({ color: trackDef.theme?.roof ?? 0xe2e8f0 }), nS);
+      const roofInst = new THREE.InstancedMesh(roofGeo, isLowGfx ? new THREE.MeshLambertMaterial({ color: trackDef.theme?.roof ?? 0xe2e8f0 }) : new THREE.MeshStandardMaterial({ color: trackDef.theme?.roof ?? 0xe2e8f0, roughness: 0.42, metalness: 0.56, envMapIntensity: 0.95 }), nS);
 
       const poles = [];
       const flags = [];
@@ -325,12 +436,15 @@ export function buildBiomeAndProps({
     }
   }
 
-  // --- 6. Natural Low-Poly Rocky Boulders (for desert, forest, rolling hills!) ---
+  // --- 6. Real CC0 Scanned Boulders (rock_07.glb) & Forest Ferns (fern_02.glb) ---
   if (!isStreetNight && !isLowGfx) {
     const rockCount = isDesert ? 70 : 48;
-    const rockGeo = new THREE.DodecahedronGeometry(1.0, 0);
-    const rockMat = new THREE.MeshStandardMaterial({ color: isDesert ? 0xb58f63 : 0x7b7872, roughness: 0.96, metalness: 0.02 });
+    const rockGeo = cc0.boulder ? cc0.boulder.geometry : new THREE.DodecahedronGeometry(1.0, 0);
+    const rockMat = cc0.boulder
+      ? cc0.boulder.material
+      : new THREE.MeshStandardMaterial({ color: isDesert ? 0xb58f63 : 0x7b7872, roughness: 0.96, metalness: 0.02 });
     const rockInst = new THREE.InstancedMesh(rockGeo, rockMat, rockCount);
+    const rNorm = cc0.boulder ? (1.0 / Math.max(0.2, cc0.boulder.size.x, cc0.boulder.size.z)) : 1.0;
     let placed = 0;
     for (let attempt = 0; attempt < 900 && placed < rockCount; attempt++) {
       const wx = cx + (rand() - 0.5) * 1100;
@@ -338,9 +452,9 @@ export function buildBiomeAndProps({
       const d = distanceToCenterline(wx, wz);
       if (d < 40 || d > 480) continue;
       const wy = sampleRenderedTerrainY(wx, wz);
-      const sx = 1.8 + rand() * 5.2, sy = 1.0 + rand() * 3.4, sz = 1.8 + rand() * 4.8;
-      dummy.position.set(wx, wy + sy * 0.25, wz);
-      dummy.rotation.set(rand() * 0.5, rand() * Math.PI * 2, rand() * 0.5);
+      const sx = (2.4 + rand() * 5.8) * rNorm, sy = (1.6 + rand() * 4.0) * rNorm, sz = (2.4 + rand() * 5.6) * rNorm;
+      dummy.position.set(wx, wy - 0.15, wz);
+      dummy.rotation.set(rand() * 0.25, rand() * Math.PI * 2, rand() * 0.25);
       dummy.scale.set(sx, sy, sz);
       dummy.updateMatrix();
       rockInst.setMatrixAt(placed++, dummy.matrix);
@@ -348,6 +462,32 @@ export function buildBiomeAndProps({
     rockInst.count = placed;
     rockInst.instanceMatrix.needsUpdate = true;
     trackGroup.add(rockInst);
+  }
+
+  // Real CC0 3D Forest Ferns (fern_02.glb) lining trackside grass strictly outside barriers
+  if (cc0.fern && !isDesert && !isStreetNight && !isLowGfx) {
+    const fernCount = 85;
+    const fScale = 1.65 / Math.max(0.2, cc0.fern.size.x, cc0.fern.size.z);
+    const fernInst = new THREE.InstancedMesh(cc0.fern.geometry, cc0.fern.material, fernCount);
+    let fPlaced = 0;
+    for (let attempt = 0; attempt < 900 && fPlaced < fernCount; attempt++) {
+      const s = samples[Math.floor(rand() * numSamples)];
+      const side = rand() < 0.5 ? -1 : 1;
+      const dist = barrierOffset + 2.4 + rand() * 14.0;
+      const px = s.pos.x + s.left.x * side * dist;
+      const pz = s.pos.z + s.left.z * side * dist;
+      if (distanceToCenterline(px, pz) < barrierOffset + 1.9) continue;
+      const py = sampleRenderedTerrainY(px, pz);
+      const sc = fScale * (0.75 + rand() * 0.85);
+      dummy.position.set(px, py - 0.04, pz);
+      dummy.rotation.set(0, rand() * Math.PI * 2, 0);
+      dummy.scale.set(sc, sc, sc);
+      dummy.updateMatrix();
+      fernInst.setMatrixAt(fPlaced++, dummy.matrix);
+    }
+    fernInst.count = fPlaced;
+    fernInst.instanceMatrix.needsUpdate = true;
+    trackGroup.add(fernInst);
   }
 
   // --- 7. Floodlight Masts (batched glow Points = 1 draw call instead of 30+ sprites!) ---

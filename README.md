@@ -1,15 +1,30 @@
-# LUMIERE — Mobile F1 Racing Game (Pro Real Physics & HD Build)
+# LUMIERE — Mobile F1 Racing Game (Pro UI/UX + Real Physics + HD Build)
 
-A mobile F1 racing game built with **Vite**, **Three.js**, **24 distinct Formula 1 Grand Prix circuits**, **real F1 weight-transfer / slipstream / thermal physics**, **titanium floor sparks, tyre smoke, exhaust shift flames & glowing carbon brake discs**, **15-LED RPM shift strip & live G-force dot**, **2K PBR photo textures**, **17 real stereo 44.1 kHz per-gear WAV audio assets**, **12 selectable player liveries**, **16-car fair grid**, **14,500+ instanced vegetation**, **18 batched grandstands**, and an offline **Android WebView APK**.
+A mobile F1 racing game built with **Vite**, **Three.js**, **24 distinct Formula 1 Grand Prix circuits**, **8 separate dark-carbon motorsport UI screens** (Main Menu, interactive Garage, 24-round Career Championship, Region-filtered Track Select, focused Race Setup, 4-tab Settings, Stats & History, Reward + Podium + 16-car Results + Confirm modals), **real F1 weight-transfer / slipstream / thermal physics**, **titanium floor sparks, tyre smoke, exhaust shift flames & glowing carbon brake discs**, **15-LED RPM shift strip & live G-force dot**, **2K PBR photo textures**, **17 real stereo 44.1 kHz per-gear WAV audio assets**, **12 selectable player liveries**, **16-car fair grid**, **14,500+ instanced vegetation**, **18 batched grandstands**, and an offline **Android WebView APK**.
 
-> **Direct APK Download (`lumiere-pro-debug.apk`, 61 MB — real physics + HD assets):**
-> https://github.com/snortrushofficial-sketch/lumiere-f1/raw/main/releases/lumiere-pro-debug.apk
+> **Direct APK Download (`lumiere-ui-debug.apk`, 61 MB — full pro UI/UX + real physics + HD assets):**
+> https://github.com/snortrushofficial-sketch/lumiere-f1/raw/main/releases/lumiere-ui-debug.apk
 >
-> *(Only the latest two APKs are kept in `releases/`: `lumiere-hd-debug.apk` and `lumiere-pro-debug.apk`. `dist/` and future `releases/*.apk` are gitignored.)*
+> *(Only the latest two APKs are kept in `releases/`: `lumiere-pro-debug.apk` and `lumiere-ui-debug.apk`. `dist/` and future `releases/*.apk` are gitignored.)*
 
 ---
 
-## What Changed in `lumiere-pro-debug.apk` (Real Physics + FX + Telemetry)
+## What Changed in `lumiere-ui-debug.apk` (Full Pro F1 UI/UX Redesign)
+- **8 Separate Dark-Carbon Motorsport Screens (`index.html`, `src/style.css`, `src/main.js`, [`src/profile.js`](src/profile.js)):**
+  - **Main Menu:** Big live 3D F1 car centerpiece, original LUMIERE black/white/crimson emblem, top-left **Driver Profile Card** (`#num`, name, `LVL`, XP bar, season points & wins), bottom-left **Next Grand Prix Event Card**, clean nav rail (`GARAGE` · `CAREER` · `TRACKS` · `SETUP`), bold crimson `RACE` button.
+  - **Garage / Car Customization:** Interactive 3D showroom with **drag-to-rotate** orbit camera, shared fair-spec chips (`315 / 337 DRS`, `5.1 G`, `46/54`), scrollable bottom dock with **12 liveries** and **15 car numbers (`#1–#99`)**.
+  - **Career / 2027 Championship:** 5 season KPI cards (`POINTS`, `ROUNDS`, `WINS`, `PODIUMS`, `TROPHIES`) + scrollable 24-round calendar with best finish badges (`P1`/`P2`/`P3`), lap times, and points.
+  - **Track Select:** Dark carbon poster cards with **region filter tabs** (`ALL`, `EUROPE`, `ASIA-PAC`, `AMERICAS`, `MIDDLE EAST`), circuit outline SVGs, country flags, and personal best tags.
+  - **Focused Race Setup:** Circuit summary banner, lap chips (`1/3/5/10`), start camera toggle, Garage link, and **5 weather cards** (`Sunny`, `Cloudy`, `Sunset`, `Night`, `Rain`).
+  - **4-Tab Settings:** Cleanly separated `CONTROLS` (sensitivity & button size sliders, camera), `GRAPHICS` (quality, FPS pill, speed-lines toggle), `AUDIO` (volume slider, WAV engine status, sound toggle), and `SYSTEM` (driver name edit, car number, Reset Career, Clear Stats, Licences).
+  - **Stats & History:** 4 KPI hero cards, XP level bar, **7 unlockable achievement medals**, recent race history cards, and personal bests table (all persisted offline in `localStorage`).
+  - **Game States & Popups:** Broadcast `start-lights`, **Pause** card with live `POS/LAP/BEST/QUALITY`, reusable **Confirm** modal, post-race **Reward** popup (points, XP, level-up, new best, medals), **1-2-3 Podium Ceremony** steps, and **16-car Results Classification** table with team color bars.
+- **Compact Zero-Blur Race HUD:** Slim dark motorsport edge pills (`POS/LAP/TIME`, `15-LED RPM` + speed/gear/DRS/TOW/tyre/G-dot, `FPS`, `II`), exact cached transparent minimap, and big multi-touch buttons (`CAM` + `DRS` directly above `BRAKE/GAS`).
+- **Verified (`960×432`, Headless Chromium SwiftShader):** `0` console/page errors, `EUROPE` filter returns `10` circuits, `67 ms` steering full lock (`31.3°` at `100 km/h`), Spa (`40.98 s`, `154` draw calls) & Monza (`37.57 s`, `154` draw calls) clean full laps, zero wall clipping (`14.55 / 14.56 m`), SwiftShader **`20 FPS`**.
+
+---
+
+## Previous Build: `lumiere-pro-debug.apk` (Real Physics + FX + Telemetry)
 - **Real F1 Physics Engine ([`src/physics.js`](src/physics.js), [`src/config.js`](src/config.js)):**
   - **Dynamic longitudinal weight transfer** (`46/54` static shifting forward under braking up to `65%` for crisp trail-braking turn-in, rear under throttle for traction squat).
   - **Pacejka-inspired slip angles & combined friction ellipse** (smooth progressive feel, rewards trail-braking without turning icy on touch controls).

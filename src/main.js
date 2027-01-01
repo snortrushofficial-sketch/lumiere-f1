@@ -9,9 +9,28 @@ import { createF1CarRig, createInstancedAIFleet } from './carModel.js';
 import { createCarState, resetCarToGrid, stepCarPhysics, resolveCarCollisions, updateGhostOpacity, updateSlipstream, tryActivateDrs, getCarVectors } from './physics.js';
 import { computeAIInput } from './ai.js';
 import { EngineAudio } from './audio.js';
+import {
+  CAR_NUMBERS, F1_POINTS, MEDAL_DEFS,
+  loadProfile, saveProfile, recordRaceResult, getLevelInfo,
+  getSeasonSummary, resetCareer, clearAllStats,
+} from './profile.js';
 
 const CAMERA_MODES = ['cockpit', 'chase', 'tcam'];
 const CAMERA_LABELS = { cockpit: 'Cockpit', chase: 'Chase', tcam: 'T-Cam' };
+const TRACK_REGION = {
+  bahrain: 'middle_east', qatar: 'middle_east', abudhabi: 'middle_east', jeddah: 'middle_east',
+  melbourne: 'asia', suzuka: 'asia', shanghai: 'asia', singapore: 'asia',
+  miami: 'americas', montreal: 'americas', austin: 'americas', mexico: 'americas', saopaulo: 'americas', lasvegas: 'americas',
+  monaco: 'europe', portimao: 'europe', silverstone: 'europe', spielberg: 'europe', spa: 'europe',
+  budapest: 'europe', monza: 'europe', madrid: 'europe', baku: 'europe', istanbul: 'europe',
+};
+let profile = loadProfile();
+let activeTrackRegion = 'all';
+let garageOrbitAngle = 0.72;
+let garageDragging = false;
+let garageLastX = 0;
+let lastRaceReward = null;
+let confirmAction = null;
 
 // DOM refs
 const canvas = document.getElementById('game-canvas');
@@ -20,6 +39,26 @@ const loadingFill = document.getElementById('loading-bar-fill');
 const loadingStatus = document.getElementById('loading-status');
 const menuOverlay = document.getElementById('menu-overlay');
 const menuTrackLabel = document.getElementById('menu-track-label');
+const menuEventOutline = document.getElementById('menu-event-outline');
+const menuEventFlag = document.getElementById('menu-event-flag');
+const menuEventMeta = document.getElementById('menu-event-meta');
+const menuDriverNum = document.getElementById('menu-driver-num');
+const menuDriverName = document.getElementById('menu-driver-name');
+const menuDriverLvl = document.getElementById('menu-driver-lvl');
+const menuDriverXp = document.getElementById('menu-driver-xp');
+const menuDriverPts = document.getElementById('menu-driver-pts');
+const menuDriverWins = document.getElementById('menu-driver-wins');
+
+const garageOverlay = document.getElementById('garage-overlay');
+const garageLiveryNameEl = document.getElementById('garage-livery-name');
+const garageLiveryRowEl = document.getElementById('garage-livery-row');
+const garageNumberRowEl = document.getElementById('garage-number-row');
+const careerOverlay = document.getElementById('career-overlay');
+const statsOverlay = document.getElementById('stats-overlay');
+const rewardModal = document.getElementById('reward-modal');
+const podiumOverlay = document.getElementById('podium-overlay');
+const confirmModal = document.getElementById('confirm-modal');
+
 const trackSelectOverlay = document.getElementById('track-select-overlay');
 const trackCardsEl = document.getElementById('track-cards');
 const hud = document.getElementById('hud');
@@ -53,16 +92,26 @@ const minimapCtx = minimapCanvas ? minimapCanvas.getContext('2d') : null;
 const hudFpsPill = document.getElementById('hud-fps-pill');
 const setupOverlay = document.getElementById('setup-overlay');
 const setupTrackName = document.getElementById('setup-track-name');
+const setupTrackFlag = document.getElementById('setup-track-flag');
+const setupTrackOutline = document.getElementById('setup-track-outline');
+const setupTrackMeta = document.getElementById('setup-track-meta');
 const btnSetupCam = document.getElementById('btn-setup-cam');
 const settingsOverlay = document.getElementById('settings-overlay');
 const settingGfxLabel = document.getElementById('setting-gfx-label');
 const settingCamLabel = document.getElementById('setting-cam-label');
 const settingAudioLabel = document.getElementById('setting-audio-label');
 const settingFpsLabel = document.getElementById('setting-fps-label');
+const settingSpeedLinesLabel = document.getElementById('setting-speedlines-label');
+const settingAudioEngine = document.getElementById('setting-audio-engine');
+const settingCarNum = document.getElementById('setting-car-num');
+const driverNameInput = document.getElementById('driver-name-input');
+const pausePosLabel = document.getElementById('pause-pos-label');
+const pauseLapLabel = document.getElementById('pause-lap-label');
 const pauseBestLap = document.getElementById('pause-best-lap');
 const pauseGfxLabel = document.getElementById('pause-gfx-label');
 const pauseAudioLabel = document.getElementById('pause-audio-label');
 const finishBestLap = document.getElementById('finish-best-lap');
+const finishTrackLabel = document.getElementById('finish-track-label');
 const steerSensSlider = document.getElementById('steer-sens-slider');
 const steerSensValue = document.getElementById('steer-sens-value');
 const btnSizeSlider = document.getElementById('btn-size-slider');
@@ -72,7 +121,7 @@ const volumeValue = document.getElementById('volume-value');
 
 // Persistent State
 const urlParams = new URLSearchParams(window.location.search);
-let mode = 'menu'; // 'menu' | 'countdown' | 'racing' | 'paused' | 'finished'
+let mode = 'menu'; // 'menu' | 'garage' | 'countdown' | 'racing' | 'paused' | 'finished'
 let isLowGfx = urlParams.get('gfx') === 'low';
 let cameraMode = CAMERA_MODES.includes(urlParams.get('cam')) ? urlParams.get('cam') : 'cockpit';
 let selectedTrackId = (() => {
@@ -119,27 +168,58 @@ function getPlayerLivery() { return PLAYER_LIVERIES.find((l) => l.id === selecte
 function getResolvedPlayerCfg() {
   const base = DRIVERS.find((d) => d.isPlayer);
   const liv = getPlayerLivery();
-  return { ...base, paint: liv.paint, accent: liv.accent, wing: liv.wing, secondary: liv.secondary, suit: liv.suit, glove: liv.glove };
+  return {
+    ...base,
+    name: `${profile.name || 'DRIVER'} (#${profile.number || '4'})`,
+    number: profile.number || '4',
+    paint: liv.paint, accent: liv.accent, wing: liv.wing, secondary: liv.secondary, suit: liv.suit, glove: liv.glove,
+  };
 }
-const liveryRowEl = document.getElementById('livery-row');
-const setupLiveryNameEl = document.getElementById('setup-livery-name');
+function updateProfileUI() {
+  const lvl = getLevelInfo(profile.xp);
+  const season = getSeasonSummary(profile);
+  if (menuDriverNum) menuDriverNum.textContent = profile.number || '4';
+  if (menuDriverName) menuDriverName.textContent = profile.name || 'DRIVER';
+  if (menuDriverLvl) menuDriverLvl.textContent = `LVL ${lvl.level}`;
+  if (menuDriverXp) menuDriverXp.style.width = `${lvl.pct}%`;
+  if (menuDriverPts) menuDriverPts.textContent = `${season.totalPoints} PTS`;
+  if (menuDriverWins) menuDriverWins.textContent = `${profile.wins || 0} ${profile.wins === 1 ? 'WIN' : 'WINS'}`;
+  if (settingCarNum) settingCarNum.textContent = `#${profile.number || '4'}`;
+  if (driverNameInput && document.activeElement !== driverNameInput) driverNameInput.value = profile.name || 'DRIVER';
+}
 function renderLiveryChips() {
-  if (!liveryRowEl) return;
   const toHex = (n) => `#${n.toString(16).padStart(6, '0')}`;
-  liveryRowEl.innerHTML = PLAYER_LIVERIES.map((l) =>
-    `<button type="button" class="livery-chip${l.id === selectedLiveryId ? ' active' : ''}" data-livery="${l.id}" title="${l.name}" aria-label="${l.name}">` +
-    `<span style="background:${toHex(l.paint)}"></span><span style="background:${toHex(l.accent)}"></span><span style="background:${toHex(l.secondary)}"></span></button>`
-  ).join('');
-  if (setupLiveryNameEl) setupLiveryNameEl.textContent = getPlayerLivery().name;
-  liveryRowEl.querySelectorAll('.livery-chip').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      selectedLiveryId = btn.dataset.livery;
-      try { localStorage.setItem('lumiere_livery', selectedLiveryId); } catch {}
-      renderLiveryChips();
-      buildWorld();
+  if (garageLiveryNameEl) garageLiveryNameEl.textContent = getPlayerLivery().name;
+  if (garageLiveryRowEl) {
+    garageLiveryRowEl.innerHTML = PLAYER_LIVERIES.map((l) =>
+      `<button type="button" class="garage-livery-card${l.id === selectedLiveryId ? ' active' : ''}" data-livery="${l.id}" title="${l.name}" aria-label="${l.name}">` +
+      `<div class="liv-swatch"><span style="background:${toHex(l.paint)}"></span><span style="background:${toHex(l.accent)}"></span><span style="background:${toHex(l.secondary)}"></span></div>` +
+      `<span class="liv-name">${l.name}</span></button>`
+    ).join('');
+    garageLiveryRowEl.querySelectorAll('.garage-livery-card').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        selectedLiveryId = btn.dataset.livery;
+        try { localStorage.setItem('lumiere_livery', selectedLiveryId); } catch {}
+        renderLiveryChips();
+        await buildWorld();
+      });
     });
-  });
+  }
+  if (garageNumberRowEl) {
+    garageNumberRowEl.innerHTML = CAR_NUMBERS.map((num) =>
+      `<button type="button" class="num-chip${String(profile.number) === num ? ' active' : ''}" data-num="${num}">#${num}</button>`
+    ).join('');
+    garageNumberRowEl.querySelectorAll('.num-chip').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        profile.number = btn.dataset.num;
+        saveProfile(profile);
+        updateProfileUI();
+        renderLiveryChips();
+      });
+    });
+  }
 }
+updateProfileUI();
 renderLiveryChips();
 
 let steerSensitivity = (() => {
@@ -311,9 +391,18 @@ let showFps = (() => {
   } catch {}
   return true;
 })();
+let showSpeedLines = (() => {
+  try {
+    const sv = localStorage.getItem('lumiere_speed_lines');
+    if (sv === '0') return false;
+  } catch {}
+  return true;
+})();
 function applyFpsVisibility() {
   if (hudFpsPill) hudFpsPill.classList.toggle('hidden', !showFps);
   if (settingFpsLabel) settingFpsLabel.textContent = showFps ? 'On' : 'Off';
+  if (settingSpeedLinesLabel) settingSpeedLinesLabel.textContent = showSpeedLines ? 'On' : 'Off';
+  if (!showSpeedLines && speedLinesEl) speedLinesEl.style.opacity = '0';
 }
 applyFpsVisibility();
 
@@ -322,14 +411,22 @@ let lastBeepLight = 0;
 function updateSetupLabels() {
   const tDef = getTrackDef();
   const wDef = getWeatherDef();
+  const pb = profile.bestLaps[tDef.id];
   if (menuTrackLabel) menuTrackLabel.textContent = `${tDef.shortName} · ${wDef.label} · ${raceLaps}L`;
+  if (menuEventOutline) menuEventOutline.innerHTML = buildTrackOutlineSVG(tDef);
+  if (menuEventFlag) menuEventFlag.innerHTML = buildFlagSVG(tDef.flag);
+  if (menuEventMeta) menuEventMeta.textContent = `${pb ? `Best ${formatTime(pb)}` : 'No PB yet'} · Tap to configure`;
   if (setupTrackName) setupTrackName.textContent = `${tDef.shortName} — ${tDef.city}`;
+  if (setupTrackFlag) setupTrackFlag.innerHTML = buildFlagSVG(tDef.flag);
+  if (setupTrackOutline) setupTrackOutline.innerHTML = buildTrackOutlineSVG(tDef);
+  if (setupTrackMeta) setupTrackMeta.textContent = `${tDef.lengthLabel} · ${tDef.cornersLabel}T · ${tDef.elevLabel}`;
   document.querySelectorAll('.weather-card').forEach((btn) => {
     btn.classList.toggle('active', btn.dataset.weather === selectedWeatherId);
   });
   document.querySelectorAll('.lap-chip').forEach((btn) => {
     btn.classList.toggle('active', parseInt(btn.dataset.laps, 10) === raceLaps);
   });
+  updateProfileUI();
 }
 
 function applyGraphicsAndWeather() {
@@ -709,7 +806,12 @@ function buildTrackOutlineSVG(trackDef) {
 
 function renderTrackCards() {
   if (!trackCardsEl) return;
-  trackCardsEl.innerHTML = TRACKS.map((t) => `
+  const list = activeTrackRegion === 'all'
+    ? TRACKS
+    : TRACKS.filter((t) => TRACK_REGION[t.id] === activeTrackRegion);
+  trackCardsEl.innerHTML = list.map((t) => {
+    const pb = profile.bestLaps[t.id];
+    return `
     <button class="track-card track-card-24 ${t.id === selectedTrackId ? 'selected' : ''}" data-track="${t.id}" type="button">
       ${buildTrackOutlineSVG(t)}
       <div class="track-card-head">
@@ -719,9 +821,9 @@ function renderTrackCards() {
           <div class="track-card-sub">${t.city}</div>
         </div>
       </div>
-      <div class="track-card-meta"><span>${t.lengthLabel}</span><span>${t.cornersLabel}T</span><span>${t.elevLabel}</span></div>
-    </button>
-  `).join('');
+      <div class="track-card-meta"><span>${t.lengthLabel}</span><span>${t.cornersLabel}T</span><span class="${pb ? 'pb-tag' : ''}">${pb ? formatTime(pb) : t.elevLabel}</span></div>
+    </button>`;
+  }).join('');
   trackCardsEl.querySelectorAll('.track-card').forEach((card) => {
     card.addEventListener('click', async () => {
       selectedTrackId = card.dataset.track;
@@ -1017,7 +1119,7 @@ function classifyTouchPoint(x, y) {
 }
 
 function isNonControlTarget(target) {
-  return Boolean(target?.closest?.('.hud-btn, .quick-btn, .modal-card, #menu-overlay, #track-select-overlay, #credits-overlay, input, a'));
+  return Boolean(target?.closest?.('.hud-btn, .quick-btn, .modal-card, .screen-panel, #menu-overlay, #garage-overlay, #career-overlay, #stats-overlay, #track-select-overlay, #credits-overlay, input, a'));
 }
 
 // Track vertical swipe up/down on open screen area to cycle camera!
@@ -1162,6 +1264,146 @@ function resetPlayerToTrack() {
 }
 
 // --- Race Flow ---
+function hideAllOverlays() {
+  [
+    menuOverlay, garageOverlay, careerOverlay, statsOverlay,
+    trackSelectOverlay, setupOverlay, settingsOverlay,
+    pauseOverlay, rewardModal, podiumOverlay, finishOverlay,
+    confirmModal, creditsOverlay,
+  ].forEach((el) => { if (el) el.classList.add('hidden'); });
+}
+
+function openGarage() {
+  hideAllOverlays();
+  mode = 'garage';
+  garageOrbitAngle = 0.78;
+  renderLiveryChips();
+  if (garageOverlay) garageOverlay.classList.remove('hidden');
+  if (playerEntry) playerEntry.rig.syncVisuals(playerEntry.state, 'chase', false, selectedWeatherId === 'sunset');
+}
+
+function renderCareer() {
+  const season = getSeasonSummary(profile);
+  const el = (id) => document.getElementById(id);
+  if (el('career-kpi-pts')) el('career-kpi-pts').textContent = String(season.totalPoints);
+  if (el('career-kpi-rounds')) el('career-kpi-rounds').textContent = `${season.completedRounds}/${TRACKS.length}`;
+  if (el('career-kpi-wins')) el('career-kpi-wins').textContent = String(profile.wins || 0);
+  if (el('career-kpi-podiums')) el('career-kpi-podiums').textContent = String(profile.podiums || 0);
+  if (el('career-kpi-trophies')) el('career-kpi-trophies').textContent = String(season.trophies);
+  const grid = el('career-grid');
+  if (!grid) return;
+  grid.innerHTML = TRACKS.map((t, idx) => {
+    const rec = profile.career[t.id];
+    const done = rec && rec.races > 0;
+    const posCls = done ? (rec.bestPos === 1 ? 'p1' : rec.bestPos === 2 ? 'p2' : rec.bestPos === 3 ? 'p3' : '') : '';
+    return `
+      <button type="button" class="career-card" data-track="${t.id}">
+        <div class="career-card-top">
+          <span class="round-pill">R${String(idx + 1).padStart(2, '0')}</span>
+          <span class="pos-pill ${posCls}">${done ? `P${rec.bestPos}` : 'OPEN'}</span>
+        </div>
+        <div class="career-outline">${buildTrackOutlineSVG(t)}</div>
+        <div class="track-card-head">
+          ${buildFlagSVG(t.flag)}
+          <div>
+            <div class="track-card-title">${t.shortName}</div>
+            <div class="track-card-sub">${t.city}</div>
+          </div>
+        </div>
+        <div class="career-foot">
+          <span>${done && rec.bestLap ? formatTime(rec.bestLap) : t.defaultWeather.toUpperCase()}</span>
+          <span class="pts">${done ? `${rec.points} PTS` : 'RACE →'}</span>
+        </div>
+      </button>`;
+  }).join('');
+  grid.querySelectorAll('.career-card').forEach((btn) => {
+    btn.addEventListener('click', async () => {
+      selectedTrackId = btn.dataset.track;
+      selectedWeatherId = getTrackDef().defaultWeather || 'sunny';
+      try {
+        localStorage.setItem('lumiere_track', selectedTrackId);
+        localStorage.setItem('lumiere_weather', selectedWeatherId);
+      } catch {}
+      careerOverlay.classList.add('hidden');
+      loadingOverlay.classList.remove('hidden');
+      await buildWorld();
+      updateSetupLabels();
+      setupOverlay.classList.remove('hidden');
+    });
+  });
+}
+
+function openCareer() {
+  hideAllOverlays();
+  renderCareer();
+  if (careerOverlay) careerOverlay.classList.remove('hidden');
+}
+
+function renderStats() {
+  const el = (id) => document.getElementById(id);
+  const lvl = getLevelInfo(profile.xp);
+  if (el('stats-kpi-races')) el('stats-kpi-races').textContent = String(profile.races || 0);
+  if (el('stats-kpi-wins')) el('stats-kpi-wins').textContent = `${profile.wins || 0} / ${profile.podiums || 0}`;
+  if (el('stats-kpi-speed')) el('stats-kpi-speed').textContent = `${profile.topSpeedKmh || 0} KM/H`;
+  if (el('stats-kpi-laps')) el('stats-kpi-laps').textContent = String(profile.totalLaps || 0);
+  if (el('stats-lvl-badge')) el('stats-lvl-badge').textContent = `LVL ${lvl.level}`;
+  if (el('stats-xp-bar')) el('stats-xp-bar').style.width = `${lvl.pct}%`;
+  if (el('stats-xp-label')) el('stats-xp-label').textContent = `${lvl.xpInLevel} / ${lvl.xpNeed} XP`;
+
+  if (el('stats-medals')) {
+    el('stats-medals').innerHTML = MEDAL_DEFS.map((m) =>
+      `<div class="medal-chip${profile.medals.includes(m.id) ? ' unlocked' : ''}"><strong>${m.label}</strong><span>${m.desc}</span></div>`
+    ).join('');
+  }
+  if (el('stats-history')) {
+    el('stats-history').innerHTML = profile.history.length
+      ? profile.history.map((h) => `
+          <div class="history-card">
+            <span class="h-pos ${h.pos === 1 ? 'p1' : ''}">P${h.pos}</span>
+            <div><strong>${h.trackName}</strong><small>${String(h.weatherId || 'sunny').toUpperCase()} · ${h.laps}L · ${h.topKmh} km/h</small></div>
+            <span>${h.bestLap ? formatTime(h.bestLap) : '—'}</span>
+            <span class="history-pts">+${h.pts} PTS</span>
+          </div>`).join('')
+      : '<div class="empty-state">Complete a race to log your history.</div>';
+  }
+  if (el('stats-bests')) {
+    const entries = Object.entries(profile.bestLaps || {}).sort((a, b) => a[1] - b[1]);
+    el('stats-bests').innerHTML = entries.length
+      ? entries.map(([tid, sec]) => {
+          const td = TRACKS.find((t) => t.id === tid);
+          return `<div class="best-row"><span>${td ? td.shortName : tid}</span><span>${formatTime(sec)}</span></div>`;
+        }).join('')
+      : '<div class="empty-state">No personal best laps recorded yet.</div>';
+  }
+}
+
+function openStats() {
+  hideAllOverlays();
+  renderStats();
+  if (statsOverlay) statsOverlay.classList.remove('hidden');
+}
+
+function openSettingsTab(tab = 'controls') {
+  if (settingsOverlay) settingsOverlay.classList.remove('hidden');
+  document.querySelectorAll('.settings-tab').forEach((b) => b.classList.toggle('active', b.dataset.stab === tab));
+  document.querySelectorAll('.settings-pane').forEach((p) => p.classList.toggle('hidden', p.dataset.spane !== tab));
+  if (settingAudioEngine) {
+    settingAudioEngine.textContent = audio.samplesLoaded > 0
+      ? `${audio.samplesLoaded} stereo WAV samples loaded`
+      : 'Web Audio procedural synth active';
+  }
+  updateProfileUI();
+}
+
+function openConfirmModal(title, body, onConfirm) {
+  const tEl = document.getElementById('confirm-title');
+  const bEl = document.getElementById('confirm-body');
+  if (tEl) tEl.textContent = title;
+  if (bEl) bEl.textContent = body;
+  confirmAction = onConfirm;
+  if (confirmModal) confirmModal.classList.remove('hidden');
+}
+
 function startRace() {
   audio.unlock();
   raceTime = 0; countdownTimer = 0; lastBeepLight = 0; autoPilotTest = false;
@@ -1173,12 +1415,7 @@ function startRace() {
   const isSunset = selectedWeatherId === 'sunset';
   if (playerEntry) playerEntry.rig.syncVisuals(playerEntry.state, cameraMode, true, isSunset);
   if (aiFleet) aiFleet.syncFleet(aiStates, isSunset);
-  menuOverlay.classList.add('hidden');
-  trackSelectOverlay.classList.add('hidden');
-  setupOverlay.classList.add('hidden');
-  settingsOverlay.classList.add('hidden');
-  pauseOverlay.classList.add('hidden');
-  finishOverlay.classList.add('hidden');
+  hideAllOverlays();
   hud.classList.remove('hidden');
   startLightsEl.classList.remove('hidden');
   lightBulbs.forEach((b) => { b.className = 'light-bulb'; });
@@ -1217,9 +1454,18 @@ function toggleFpsCounter() {
   applyFpsVisibility();
 }
 
+function toggleSpeedLines() {
+  showSpeedLines = !showSpeedLines;
+  try { localStorage.setItem('lumiere_speed_lines', showSpeedLines ? '1' : '0'); } catch {}
+  applyFpsVisibility();
+}
+
 function togglePause() {
   if (mode === 'racing') {
     mode = 'paused';
+    const rank = getRaceStandings().findIndex((e) => e.cfg.isPlayer) + 1;
+    if (pausePosLabel) pausePosLabel.textContent = `P${rank}/${DRIVERS.length}`;
+    if (pauseLapLabel && playerEntry) pauseLapLabel.textContent = `${Math.min(raceLaps, playerEntry.state.lap)}/${raceLaps}`;
     if (pauseBestLap && playerEntry) {
       pauseBestLap.textContent = playerEntry.state.bestLapTime ? formatTime(playerEntry.state.bestLapTime) : '—';
     }
@@ -1228,15 +1474,16 @@ function togglePause() {
   } else if (mode === 'paused') {
     mode = 'racing';
     settingsOverlay.classList.add('hidden');
+    confirmModal.classList.add('hidden');
     pauseOverlay.classList.add('hidden');
   }
 }
 
 function returnToMenu() {
   mode = 'menu'; autoPilotTest = false;
-  pauseOverlay.classList.add('hidden'); finishOverlay.classList.add('hidden');
-  setupOverlay.classList.add('hidden'); settingsOverlay.classList.add('hidden');
+  hideAllOverlays();
   hud.classList.add('hidden'); startLightsEl.classList.add('hidden');
+  updateSetupLabels();
   menuOverlay.classList.remove('hidden'); audio.update(0, 0, false);
   for (let i = 0; i < cars.length; i++) {
     resetCarToGrid(cars[i].state, track.gridSlots[cars[i].cfg.gridSlot], track);
@@ -1265,10 +1512,18 @@ function getRaceStandings() {
   return standingsBuf;
 }
 
-function showFinish() {
-  mode = 'finished'; startLightsEl.classList.add('hidden'); audio.update(0, 0, false);
-  const sorted = getRaceStandings();
-  document.getElementById('finish-pos').textContent = `P${sorted.findIndex((e) => e.cfg.isPlayer) + 1}`;
+function getCardStripeHex(cfg) {
+  const p = cfg.paint ?? 0xe62b2d;
+  const r = (p >> 16) & 255, g = (p >> 8) & 255, b = p & 255;
+  const luma = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  const useCol = luma < 45 && cfg.accent != null ? cfg.accent : p;
+  return `#${useCol.toString(16).padStart(6, '0')}`;
+}
+
+function populateFinishTable(sorted) {
+  const playerPos = sorted.findIndex((e) => e.cfg.isPlayer) + 1;
+  document.getElementById('finish-pos').textContent = `P${playerPos}`;
+  if (finishTrackLabel) finishTrackLabel.textContent = `${getTrackDef().name.toUpperCase()} · ${getWeatherDef().label.toUpperCase()}`;
   if (finishBestLap && playerEntry) {
     finishBestLap.textContent = playerEntry.state.bestLapTime
       ? `Best Lap: ${formatTime(playerEntry.state.bestLapTime)}`
@@ -1278,17 +1533,135 @@ function showFinish() {
     const avg = e.state.avgSpeedSamples > 0 ? e.state.avgSpeedAccum / e.state.avgSpeedSamples : 0;
     const tStr = e.state.finished ? formatTime(e.state.finishTime) : `Lap ${e.state.lap}`;
     const bStr = e.state.bestLapTime ? formatTime(e.state.bestLapTime) : '—';
-    return `<div class="result-row ${e.cfg.isPlayer ? 'is-player' : ''}"><strong>P${i + 1}</strong><span>${e.cfg.name}</span><span>${Math.round(e.state.topSpeedKmh)}/${Math.round(avg)}</span><span>${bStr}</span><span>${tStr}</span></div>`;
+    const col = getCardStripeHex(e.cfg);
+    const pts = F1_POINTS[i] || 0;
+    return `<div class="result-row ${e.cfg.isPlayer ? 'is-player' : ''}">` +
+      `<strong>P${i + 1}</strong>` +
+      `<span class="res-driver"><span class="res-swatch" style="background:${col}"></span>${e.cfg.name}</span>` +
+      `<span>${Math.round(e.state.topSpeedKmh)}/${Math.round(avg)}</span>` +
+      `<span>${bStr}</span><span>${tStr}</span><span class="res-pts">${pts ? `+${pts}` : '—'}</span></div>`;
   }).join('');
-  finishOverlay.classList.remove('hidden');
+}
+
+function showPodium() {
+  const sorted = getRaceStandings();
+  const top3 = [sorted[1], sorted[0], sorted[2]].filter(Boolean); // visual order: P2 left, P1 center, P3 right
+  const ranks = [2, 1, 3];
+  const tLabel = document.getElementById('podium-track-label');
+  if (tLabel) tLabel.textContent = `${getTrackDef().shortName} Grand Prix`;
+  const stepsEl = document.getElementById('podium-steps');
+  if (stepsEl) {
+    stepsEl.innerHTML = top3.map((e, idx) => {
+      const rank = ranks[idx];
+      const col = getCardStripeHex(e.cfg);
+      const timeStr = e.state.finished ? formatTime(e.state.finishTime) : `Best ${e.state.bestLapTime ? formatTime(e.state.bestLapTime) : '—'}`;
+      return `
+        <div class="podium-step step-${rank}${e.cfg.isPlayer ? ' is-player' : ''}">
+          <div class="podium-bar" style="background:${col}"></div>
+          <div class="podium-body">
+            <div class="podium-rank">P${rank}</div>
+            <div class="podium-driver">${e.cfg.name}</div>
+            <div class="podium-time">${timeStr}</div>
+            <div class="podium-pts">+${F1_POINTS[rank - 1] || 0} PTS</div>
+          </div>
+        </div>`;
+    }).join('');
+  }
+  hideAllOverlays();
+  if (podiumOverlay) podiumOverlay.classList.remove('hidden');
+}
+
+function showRewardModal(reward) {
+  const el = (id) => document.getElementById(id);
+  if (el('reward-pos-badge')) el('reward-pos-badge').textContent = `P${reward.pos}`;
+  if (el('reward-title')) el('reward-title').textContent = reward.pos === 1 ? 'Grand Prix Winner!' : reward.pos <= 3 ? 'Podium Finish!' : 'Race Complete';
+  if (el('reward-subtitle')) el('reward-subtitle').textContent = `${getTrackDef().shortName} · ${getWeatherDef().label} · ${raceLaps} Laps`;
+  if (el('reward-pts')) el('reward-pts').textContent = `+${reward.pts}`;
+  if (el('reward-xp')) el('reward-xp').textContent = `+${reward.xpGain}`;
+  if (el('reward-lvl-label')) el('reward-lvl-label').textContent = `LVL ${reward.levelInfo.level}`;
+  if (el('reward-xp-bar')) el('reward-xp-bar').style.width = `${reward.levelInfo.pct}%`;
+  if (el('reward-badges')) {
+    const badges = [];
+    if (reward.leveledUp) badges.push(`<span class="reward-pill gold">LEVEL UP &rarr; LVL ${reward.levelInfo.level}</span>`);
+    if (reward.newBestLap) badges.push('<span class="reward-pill">NEW PERSONAL BEST</span>');
+    reward.newMedals.forEach((m) => badges.push(`<span class="reward-pill gold">MEDAL: ${m.label}</span>`));
+    el('reward-badges').innerHTML = badges.join('') || '<span class="reward-pill">RACE RECORDED</span>';
+  }
+  hideAllOverlays();
+  if (rewardModal) rewardModal.classList.remove('hidden');
+}
+
+function showFinish(skipReward = false) {
+  mode = 'finished'; startLightsEl.classList.add('hidden'); hud.classList.add('hidden'); audio.update(0, 0, false);
+  const sorted = getRaceStandings();
+  const playerPos = sorted.findIndex((e) => e.cfg.isPlayer) + 1;
+  populateFinishTable(sorted);
+  if (!skipReward) {
+    lastRaceReward = recordRaceResult(profile, {
+      trackId: selectedTrackId,
+      trackName: getTrackDef().shortName,
+      weatherId: selectedWeatherId,
+      pos: playerPos,
+      laps: raceLaps,
+      bestLap: playerEntry?.state?.bestLapTime || null,
+      topKmh: playerEntry?.state?.topSpeedKmh || 0,
+      raceTime,
+    });
+    updateProfileUI();
+    showRewardModal(lastRaceReward);
+  } else {
+    hideAllOverlays();
+    finishOverlay.classList.remove('hidden');
+  }
+}
+
+// Garage interactive drag-to-orbit on open showcase canvas
+if (garageOverlay) {
+  garageOverlay.addEventListener('pointerdown', (e) => {
+    if (e.target.closest('button, .garage-bottom-dock, .garage-top')) return;
+    garageDragging = true;
+    garageLastX = e.clientX;
+  });
+  window.addEventListener('pointermove', (e) => {
+    if (!garageDragging || mode !== 'garage') return;
+    const dx = e.clientX - garageLastX;
+    garageLastX = e.clientX;
+    garageOrbitAngle -= dx * 0.011;
+  });
+  window.addEventListener('pointerup', () => { garageDragging = false; });
 }
 
 // Event bindings
 document.getElementById('btn-play').addEventListener('click', startRace);
+document.getElementById('btn-menu-garage').addEventListener('click', openGarage);
+document.getElementById('btn-garage-back').addEventListener('click', returnToMenu);
+document.getElementById('btn-garage-race').addEventListener('click', startRace);
+document.getElementById('btn-menu-career').addEventListener('click', openCareer);
+document.getElementById('btn-career-close').addEventListener('click', returnToMenu);
+document.getElementById('btn-career-reset').addEventListener('click', () => {
+  openConfirmModal('Reset Season?', 'This clears your 24-round championship points and trophies.', () => {
+    resetCareer(profile);
+    renderCareer();
+    updateProfileUI();
+  });
+});
+document.getElementById('btn-menu-profile').addEventListener('click', openStats);
+document.getElementById('btn-menu-stats').addEventListener('click', openStats);
+document.getElementById('btn-stats-close').addEventListener('click', returnToMenu);
+document.getElementById('menu-event-card').addEventListener('click', () => { updateSetupLabels(); setupOverlay.classList.remove('hidden'); });
 document.getElementById('btn-menu-tracks').addEventListener('click', () => { renderTrackCards(); trackSelectOverlay.classList.remove('hidden'); });
 document.getElementById('btn-tracks-close').addEventListener('click', () => trackSelectOverlay.classList.add('hidden'));
+document.querySelectorAll('#track-region-tabs .filter-tab').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    activeTrackRegion = btn.dataset.region;
+    document.querySelectorAll('#track-region-tabs .filter-tab').forEach((b) => b.classList.toggle('active', b === btn));
+    renderTrackCards();
+  });
+});
 document.getElementById('btn-menu-setup').addEventListener('click', () => { updateSetupLabels(); setupOverlay.classList.remove('hidden'); });
 document.getElementById('btn-setup-close').addEventListener('click', () => setupOverlay.classList.add('hidden'));
+document.getElementById('btn-setup-change-track').addEventListener('click', () => { setupOverlay.classList.add('hidden'); renderTrackCards(); trackSelectOverlay.classList.remove('hidden'); });
+document.getElementById('btn-setup-garage').addEventListener('click', openGarage);
 document.getElementById('btn-setup-start').addEventListener('click', startRace);
 if (btnSetupCam) btnSetupCam.addEventListener('click', cycleCamera);
 document.querySelectorAll('.weather-card').forEach((btn) => {
@@ -1311,14 +1684,59 @@ document.querySelectorAll('.lap-chip').forEach((btn) => {
     updateSetupLabels();
   });
 });
-document.getElementById('btn-menu-settings').addEventListener('click', () => settingsOverlay.classList.remove('hidden'));
+document.getElementById('btn-menu-settings').addEventListener('click', () => openSettingsTab('controls'));
 document.getElementById('btn-settings-close').addEventListener('click', () => settingsOverlay.classList.add('hidden'));
+document.querySelectorAll('.settings-tab').forEach((btn) => {
+  btn.addEventListener('click', () => openSettingsTab(btn.dataset.stab));
+});
 document.getElementById('btn-setting-gfx').addEventListener('click', toggleGraphics);
 document.getElementById('btn-setting-cam').addEventListener('click', cycleCamera);
 document.getElementById('btn-setting-audio').addEventListener('click', toggleAudio);
 document.getElementById('btn-setting-fps').addEventListener('click', toggleFpsCounter);
+document.getElementById('btn-setting-speedlines').addEventListener('click', toggleSpeedLines);
+document.getElementById('btn-save-driver').addEventListener('click', () => {
+  const raw = (driverNameInput?.value || '').trim().toUpperCase().slice(0, 14);
+  if (raw) {
+    profile.name = raw;
+    saveProfile(profile);
+    updateProfileUI();
+    if (playerEntry) playerEntry.cfg.name = `${profile.name} (#${profile.number})`;
+  }
+});
+document.getElementById('btn-settings-credits').addEventListener('click', () => creditsOverlay.classList.remove('hidden'));
+document.getElementById('btn-reset-career').addEventListener('click', () => {
+  openConfirmModal('Reset Career Progress?', 'Clears all 2027 round points and best positions.', () => {
+    resetCareer(profile);
+    updateProfileUI();
+  });
+});
+document.getElementById('btn-clear-stats').addEventListener('click', () => {
+  openConfirmModal('Clear All Driver Stats?', 'Removes XP, medals, race history, and personal bests.', () => {
+    clearAllStats(profile);
+    updateProfileUI();
+    updateSetupLabels();
+  });
+});
 document.getElementById('btn-menu-credits').addEventListener('click', () => creditsOverlay.classList.remove('hidden'));
 document.getElementById('btn-credits-close').addEventListener('click', () => creditsOverlay.classList.add('hidden'));
+
+document.getElementById('btn-confirm-cancel').addEventListener('click', () => {
+  confirmAction = null;
+  confirmModal.classList.add('hidden');
+});
+document.getElementById('btn-confirm-ok').addEventListener('click', () => {
+  const fn = confirmAction;
+  confirmAction = null;
+  confirmModal.classList.add('hidden');
+  if (typeof fn === 'function') fn();
+});
+
+document.getElementById('btn-reward-continue').addEventListener('click', showPodium);
+document.getElementById('btn-podium-results').addEventListener('click', () => { hideAllOverlays(); finishOverlay.classList.remove('hidden'); });
+document.getElementById('btn-podium-restart').addEventListener('click', startRace);
+document.getElementById('btn-podium-menu').addEventListener('click', returnToMenu);
+document.getElementById('btn-finish-podium').addEventListener('click', showPodium);
+
 // Instant multi-touch CAM & DRS buttons next to GAS (fires on touchstart without dropping held GAS + STEER!)
 function bindQuickTap(id, handler) {
   const el = document.getElementById(id);
@@ -1344,10 +1762,12 @@ bindQuickTap('btn-drs', requestPlayerDrs);
 
 document.getElementById('btn-pause').addEventListener('click', togglePause);
 document.getElementById('btn-resume').addEventListener('click', togglePause);
-document.getElementById('btn-pause-settings').addEventListener('click', () => settingsOverlay.classList.remove('hidden'));
+document.getElementById('btn-pause-settings').addEventListener('click', () => openSettingsTab('controls'));
 document.getElementById('btn-pause-cam').addEventListener('click', cycleCamera);
 document.getElementById('btn-restart').addEventListener('click', startRace);
-document.getElementById('btn-pause-menu').addEventListener('click', returnToMenu);
+document.getElementById('btn-pause-menu').addEventListener('click', () => {
+  openConfirmModal('Quit to Main Menu?', 'Current race progress will be lost.', returnToMenu);
+});
 document.getElementById('btn-finish-restart').addEventListener('click', startRace);
 document.getElementById('btn-finish-menu').addEventListener('click', returnToMenu);
 
@@ -1402,10 +1822,20 @@ function updateCamera(dt) {
   }
   const p = playerEntry.state;
   if (mode === 'menu') {
-    menuOrbitAngle += dt * 0.24;
-    setCamFov(42);
-    camera.position.set(p.x + Math.sin(menuOrbitAngle) * 5.6, p.y + 1.65 + Math.sin(menuOrbitAngle * 0.7) * 0.18, p.z + Math.cos(menuOrbitAngle) * 5.6);
-    camera.lookAt(p.x, p.y + 0.50, p.z + 0.35);
+    menuOrbitAngle += dt * 0.22;
+    setCamFov(40);
+    // Dramatic hero 3/4 framing keeping the live F1 car large and unobstructed in center
+    camera.position.set(p.x + Math.sin(menuOrbitAngle) * 5.2, p.y + 1.48 + Math.sin(menuOrbitAngle * 0.7) * 0.14, p.z + Math.cos(menuOrbitAngle) * 5.2);
+    camera.lookAt(p.x, p.y + 0.42, p.z + 0.25);
+    camInit = false;
+    return;
+  }
+  if (mode === 'garage') {
+    if (!garageDragging) garageOrbitAngle += dt * 0.20;
+    setCamFov(38);
+    // Centered showroom view shifted slightly upward so the bottom livery dock never hides the tyres!
+    camera.position.set(p.x + Math.sin(garageOrbitAngle) * 4.85, p.y + 1.38, p.z + Math.cos(garageOrbitAngle) * 4.85);
+    camera.lookAt(p.x, p.y + 0.22, p.z + 0.12);
     camInit = false;
     return;
   }
@@ -1555,9 +1985,13 @@ function updateHUD(now) {
     hudGDot.style.transform = `translate(${gx.toFixed(1)}px, ${gy.toFixed(1)}px)`;
   }
   if (speedLinesEl) {
-    const kmhLive = Math.abs(p.speed) * 3.6;
-    const slAlpha = kmhLive > 220 ? Math.min(0.62, ((kmhLive - 220) / 115) * 0.48 + (p.drsActive ? 0.14 : 0) + (inTow ? 0.08 : 0)) : 0;
-    speedLinesEl.style.opacity = mode === 'racing' ? slAlpha.toFixed(2) : '0';
+    if (!showSpeedLines || mode !== 'racing') {
+      speedLinesEl.style.opacity = '0';
+    } else {
+      const kmhLive = Math.abs(p.speed) * 3.6;
+      const slAlpha = kmhLive > 220 ? Math.min(0.62, ((kmhLive - 220) / 115) * 0.48 + (p.drsActive ? 0.14 : 0) + (inTow ? 0.08 : 0)) : 0;
+      speedLinesEl.style.opacity = slAlpha.toFixed(2);
+    }
   }
 
   // DRS HUD badge & thumb button state
@@ -1946,6 +2380,45 @@ window.__LUMIERE__ = {
     drsZones: track.drsZones.map((z) => ({ label: z.label, startFrac: +z.startFrac.toFixed(2), endFrac: +z.endFrac.toFixed(2) })),
     minTreeDistM: track?.vegStats?.minTreeDistM ?? null,
   }),
+  openScreen: (name) => {
+    if (name === 'menu') returnToMenu();
+    else if (name === 'garage') openGarage();
+    else if (name === 'career') openCareer();
+    else if (name === 'tracks') { hideAllOverlays(); renderTrackCards(); trackSelectOverlay.classList.remove('hidden'); }
+    else if (name === 'setup') { hideAllOverlays(); updateSetupLabels(); setupOverlay.classList.remove('hidden'); }
+    else if (name === 'settings_controls') { hideAllOverlays(); openSettingsTab('controls'); }
+    else if (name === 'settings_graphics') { hideAllOverlays(); openSettingsTab('graphics'); }
+    else if (name === 'settings_audio') { hideAllOverlays(); openSettingsTab('audio'); }
+    else if (name === 'settings_system') { hideAllOverlays(); openSettingsTab('system'); }
+    else if (name === 'stats') openStats();
+    else if (name === 'podium') showPodium();
+    else if (name === 'results') { hideAllOverlays(); populateFinishTable(getRaceStandings()); finishOverlay.classList.remove('hidden'); }
+    else if (name === 'confirm') openConfirmModal('Quit to Main Menu?', 'Current race progress will be lost.', () => {});
+  },
+  simulateFinishForTest: (playerPosTarget = 1) => {
+    if (!cars.length) return null;
+    const baseT = 186.4;
+    const pEntry = cars.find((c) => c.cfg.isPlayer);
+    const aiList = cars.filter((c) => !c.cfg.isPlayer);
+    let rank = 1;
+    for (let i = 0; i < cars.length; i++) {
+      if (i + 1 === playerPosTarget && pEntry) {
+        pEntry.state.finished = true; pEntry.state.lap = raceLaps; pEntry.state.progress = raceLaps + 1;
+        pEntry.state.finishTime = baseT + i * 0.9; pEntry.state.bestLapTime = 60.8;
+        pEntry.state.topSpeedKmh = 319.4; pEntry.state.avgSpeedAccum = 234 * 10; pEntry.state.avgSpeedSamples = 10;
+      } else {
+        const ai = aiList.shift();
+        if (!ai) continue;
+        ai.state.finished = true; ai.state.lap = raceLaps; ai.state.progress = raceLaps + 1 - i * 0.01;
+        ai.state.finishTime = baseT + i * 1.1; ai.state.bestLapTime = 61.1 + i * 0.25;
+        ai.state.topSpeedKmh = Math.min(315, 314.2 - i * 0.6); ai.state.avgSpeedAccum = (228 - i * 2) * 10; ai.state.avgSpeedSamples = 10;
+      }
+      rank++;
+    }
+    raceTime = baseT;
+    showFinish(false);
+    return { reward: lastRaceReward, rankCount: rank - 1 };
+  },
 };
 
 buildWorld().then(() => {

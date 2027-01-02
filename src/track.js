@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { TRACK_WIDTH, KERB_WIDTH, RUNOFF_WIDTH, CAR_SPEC, TRACKS, WEATHERS } from './config.js';
 import { buildBiomeAndProps } from './trackProps.js';
 import { buildVolumetricClouds } from './volumetricClouds.js';
+import { getCC0Models } from './cc0Models.js';
 
 const NUM_SAMPLES = 720;
 
@@ -1615,6 +1616,77 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
     (it, d) => { d.rotation.y = it.rot; },
     (it, c) => c.setRGB(it.r * wR, it.g * wG, it.b * wB)
   );
+
+  // Real 3D CC0 Hero Trackside Trees (pine / oak / palm) & Bushes lining the closest row behind barriers!
+  let hero3DTreeCount = 0;
+  let hero3DBushCount = 0;
+  if (!isLowGfx) {
+    const cc0 = getCC0Models();
+    const usePalm = isDesert || isMonaco || isStreetNight || trackDef.treeTex.includes('palm');
+    const usePine = !usePalm && trackDef.treeTex.includes('pine');
+    const heroModel = usePalm ? cc0.palm : (usePine ? cc0.pine : cc0.oak);
+    const altModel = (!usePalm && isForest) ? (usePine ? cc0.oak : cc0.pine) : null;
+    const heroTarget = isForest ? 24 : isParkOrHills ? 18 : (usePalm ? 8 : 16);
+
+    if (heroModel) {
+      const heroList = [];
+      for (let attempt = 0; attempt < heroTarget * 12 && heroList.length < heroTarget; attempt++) {
+        const s = samples[Math.floor(rand() * NUM_SAMPLES)];
+        const side = rand() < 0.5 ? 1 : -1;
+        const off = 23.6 + rand() * 34.0;
+        const wx = s.pos.x + s.left.x * side * off;
+        const wz = s.pos.z + s.left.z * side * off;
+        if (isInBuildingPad(wx, wz)) continue;
+        const d = exactMinDistUnder64(wx, wz);
+        if (d < 22.8) continue;
+        const wy = sampleRenderedTerrainY(wx, wz) - 0.55;
+        if (wy > 98 || (trackDef.demTerrain && wy < -0.5)) continue;
+        if (d < minTreeDistM) minTreeDistM = d;
+        const targetH = (usePalm ? 11.5 : 13.0) * (0.78 + rand() * 0.44) * trackDef.treeScale;
+        heroList.push({ x: wx, y: wy, z: wz, h: targetH, rot: rand() * Math.PI * 2 });
+      }
+      const primary = heroList.filter((_, i) => !altModel || i % 3 !== 0);
+      const secondary = altModel ? heroList.filter((_, i) => i % 3 === 0) : [];
+      const add3DTreeSet = (modelObj, list, nameTag) => {
+        if (!modelObj || !list.length) return;
+        const normH = Math.max(0.2, modelObj.size.y);
+        for (const part of (modelObj.parts || [{ geometry: modelObj.geometry, material: modelObj.material }])) {
+          hero3DTreeCount += addQuadrantInstanced(
+            list, part.geometry, part.material, nameTag, 220,
+            (it, d) => { const s = it.h / normH; d.scale.set(s, s, s); },
+            (it, d) => { d.rotation.y = it.rot; },
+            (it, c) => c.setRGB(wR, wG, wB)
+          );
+        }
+      };
+      add3DTreeSet(heroModel, primary, 'hero_3d_trees');
+      add3DTreeSet(altModel, secondary, 'hero_3d_trees_alt');
+    }
+
+    if (cc0.bush && !isStreetNight) {
+      const bush3DList = [];
+      const bTarget = isForest ? 24 : isDesert ? 12 : 16;
+      for (let attempt = 0; attempt < bTarget * 10 && bush3DList.length < bTarget; attempt++) {
+        const s = samples[Math.floor(rand() * NUM_SAMPLES)];
+        const side = rand() < 0.5 ? 1 : -1;
+        const off = 21.4 + rand() * 18.0;
+        const wx = s.pos.x + s.left.x * side * off;
+        const wz = s.pos.z + s.left.z * side * off;
+        if (isInBuildingPad(wx, wz)) continue;
+        if (exactMinDistUnder64(wx, wz) < 20.8) continue;
+        const wy = sampleRenderedTerrainY(wx, wz) - 0.25;
+        if (wy > 88 || (trackDef.demTerrain && wy < -0.5)) continue;
+        bush3DList.push({ x: wx, y: wy, z: wz, h: 1.9 + rand() * 1.8, rot: rand() * Math.PI * 2 });
+      }
+      const bNorm = Math.max(0.2, cc0.bush.size.y);
+      hero3DBushCount += addQuadrantInstanced(
+        bush3DList, cc0.bush.geometry, cc0.bush.material, 'hero_3d_bushes', 220,
+        (it, d) => { const s = it.h / bNorm; d.scale.set(s * 1.15, s, s * 1.15); },
+        (it, d) => { d.rotation.y = it.rot; },
+        (it, c) => c.setRGB(wR * 0.95, wG * 0.98, wB * 0.94)
+      );
+    }
+  }
 
   // --- 13. Wild Imperfect Meadow Grass Tufts along Verges (strictly behind barrier!) ---
   const tuftCoords = [];

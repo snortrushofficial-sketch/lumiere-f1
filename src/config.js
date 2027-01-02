@@ -56,7 +56,7 @@ export const WEATHERS = [
   {
     id: 'sunny',
     label: 'Sunny',
-    hdriUrl: '/hdris/sunny.hdr',
+    hdriUrl: '/hdris/sunny_race.hdr',
     skyTex: '/textures/sky_dome_sunny.jpg',
     bgHex: 0x6ea8e0,
     fogHex: 0xaecbe6,
@@ -98,7 +98,7 @@ export const WEATHERS = [
   {
     id: 'sunset',
     label: 'Sunset',
-    hdriUrl: '/hdris/sunset.hdr',
+    hdriUrl: '/hdris/sunset_race.hdr',
     skyTex: '/textures/sky_dome_sunset.jpg',
     bgHex: 0xd88252,
     fogHex: 0xd6966e,

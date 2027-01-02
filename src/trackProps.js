@@ -382,6 +382,12 @@ export function buildBiomeAndProps({
       const crowdInst = new THREE.InstancedMesh(crowdStripGeo, crowdStripMat, nS);
       const roofInst = new THREE.InstancedMesh(roofGeo, isLowGfx ? new THREE.MeshLambertMaterial({ color: trackDef.theme?.roof ?? 0xe2e8f0 }) : new THREE.MeshStandardMaterial({ color: trackDef.theme?.roof ?? 0xe2e8f0, roughness: 0.42, metalness: 0.56, envMapIntensity: 0.95 }), nS);
 
+      // Real 3D CC0 racing grandstand wing accents (cc0_grandstand.glb, 128 tris!) flanking alternate stands
+      const gsPts = [];
+      const gsScaleX = 11.0 / Math.max(0.2, cc0.grandstand?.size?.x || 1.9);
+      const gsScaleY = 9.5 / Math.max(0.2, cc0.grandstand?.size?.y || 1.7);
+      const gsScaleZ = 8.0 / Math.max(0.2, cc0.grandstand?.size?.z || 1.9);
+
       const poles = [];
       const flags = [];
       const lookObj = new THREE.Object3D();
@@ -403,6 +409,10 @@ export function buildBiomeAndProps({
         lookObj.updateMatrix();
         roofInst.setMatrixAt(idx, lookObj.matrix);
 
+        if (cc0.grandstand && idx % 3 === 0) {
+          gsPts.push({ x: sp.x + sp.tanX * 22.0, y: sp.y, z: sp.z + sp.tanZ * 22.0, tx: sp.tx, tz: sp.tz });
+        }
+
         // Two fluttering flags per grandstand wing!
         poles.push({ x: sp.x + sp.tanX * 15, y: sp.y + 5.2, z: sp.z + sp.tanZ * 15 });
         flags.push({ x: sp.x + sp.tanX * 15 + 1.3, y: sp.y + 7.9, z: sp.z + sp.tanZ * 15 });
@@ -415,6 +425,23 @@ export function buildBiomeAndProps({
       crowdInst.instanceMatrix.needsUpdate = true;
       roofInst.instanceMatrix.needsUpdate = true;
       trackGroup.add(baseInst, crowdInst, roofInst);
+      if (cc0.grandstand && gsPts.length > 0) {
+        const gsValid = gsPts.filter((p) => distanceToCenterline(p.x, p.z) >= barrierOffset + 4.0);
+        if (gsValid.length > 0) {
+          for (const part of (cc0.grandstand.parts || [{ geometry: cc0.grandstand.geometry, material: cc0.grandstand.material }])) {
+            const gInst = new THREE.InstancedMesh(part.geometry, part.material, gsValid.length);
+            gsValid.forEach((gp, idx) => {
+              lookObj.position.set(gp.x, gp.y, gp.z);
+              lookObj.lookAt(gp.tx, gp.y, gp.tz);
+              lookObj.scale.set(gsScaleX, gsScaleY, gsScaleZ);
+              lookObj.updateMatrix();
+              gInst.setMatrixAt(idx, lookObj.matrix);
+            });
+            gInst.instanceMatrix.needsUpdate = true;
+            trackGroup.add(gInst);
+          }
+        }
+      }
 
       const flagTex = getFlagBannerTex(trackDef);
       const flagGeo = new THREE.PlaneGeometry(2.8, 1.4);
@@ -490,40 +517,96 @@ export function buildBiomeAndProps({
     trackGroup.add(fernInst);
   }
 
-  // --- 7. Floodlight Masts (batched glow Points = 1 draw call instead of 30+ sprites!) ---
-  if (isNight || isStreetNight || isDesert) {
+  // Real CC0 3D Scanned Coastal Cliffs / Rock Outcrops (namaqualand_cliff_01.glb) framing hilly/coastal circuits!
+  if (cc0.cliff && !isStreetNight && !isLowGfx) {
+    const cliffCount = (isMonaco || biome === 'rolling_hills' || biome === 'hills_festival' || isDesert) ? 14 : 8;
+    const cNorm = 1.0 / Math.max(0.5, cc0.cliff.size.x, cc0.cliff.size.z);
+    const cInst = new THREE.InstancedMesh(cc0.cliff.geometry, cc0.cliff.material, cliffCount);
+    let cp = 0;
+    for (let attempt = 0; attempt < 900 && cp < cliffCount; attempt++) {
+      const wx = cx + (rand() - 0.5) * 1450;
+      const wz = cz + (rand() - 0.5) * 1450;
+      const d = distanceToCenterline(wx, wz);
+      if (d < 85 || d > 540) continue;
+      const wy = sampleRenderedTerrainY(wx, wz);
+      if (trackDef.demTerrain && wy < 2.0) continue;
+      const sx = (26 + rand() * 34) * cNorm;
+      const sy = (20 + rand() * 36) * cNorm;
+      const sz = (22 + rand() * 30) * cNorm;
+      dummy.position.set(wx, wy - 4.0, wz);
+      dummy.rotation.set(0, rand() * Math.PI * 2, 0);
+      dummy.scale.set(sx, sy, sz);
+      dummy.updateMatrix();
+      cInst.setMatrixAt(cp++, dummy.matrix);
+    }
+    if (cp > 0) {
+      cInst.count = cp;
+      cInst.instanceMatrix.needsUpdate = true;
+      trackGroup.add(cInst);
+    }
+  }
+
+  // --- 7. Real CC0 3D Floodlight Towers & Street Lamps + Batched Glow Points ---
+  if (isNight || isStreetNight || isDesert || isMonaco) {
     const mastPositions = [];
-    const step = isLowGfx ? 48 : 30;
+    const step = isLowGfx ? 50 : 32;
     for (let i = 0; i < numSamples; i += step) {
       const s = samples[i];
       const side = (i / step) % 2 === 0 ? 1 : -1;
       const p = new THREE.Vector3().copy(s.pos).addScaledVector(s.left, side * (barrierOffset + 2.8));
       if (distanceToCenterline(p.x, p.z) < barrierOffset + 1.5) continue;
-      mastPositions.push({ p, yaw: Math.atan2(s.left.x, s.left.z) });
+      mastPositions.push({ p, yaw: Math.atan2(s.left.x, s.left.z) + (side > 0 ? Math.PI : 0) });
     }
     if (mastPositions.length > 0) {
-      const poleInst = new THREE.InstancedMesh(new THREE.BoxGeometry(0.32, 16.5, 0.32), trussMat, mastPositions.length);
-      const headInst = new THREE.InstancedMesh(new THREE.BoxGeometry(3.2, 0.9, 1.4), new THREE.MeshBasicMaterial({ color: 0xf8fbff }), mastPositions.length);
+      const useLamp = isMonaco;
+      const poleH = useLamp ? 9.5 : 16.5;
       const glowPts = [];
+      if (useLamp && cc0.lamp && !isLowGfx) {
+        const mScale = poleH / Math.max(0.15, cc0.lamp.size.y);
+        for (const part of (cc0.lamp.parts || [{ geometry: cc0.lamp.geometry, material: cc0.lamp.material }])) {
+          const mInst = new THREE.InstancedMesh(part.geometry, part.material, mastPositions.length);
+          mastPositions.forEach((mp, idx) => {
+            dummy.position.set(mp.p.x, mp.p.y - 0.15, mp.p.z);
+            dummy.rotation.set(0, mp.yaw, 0);
+            dummy.scale.set(mScale, mScale, mScale);
+            dummy.updateMatrix();
+            mInst.setMatrixAt(idx, dummy.matrix);
+          });
+          mInst.instanceMatrix.needsUpdate = true;
+          trackGroup.add(mInst);
+        }
+      } else {
+        // Grounded tapered galvanized steel stadium floodlight mast (sunk -1.5m into ground!)
+        const mastGeo = new THREE.CylinderGeometry(0.18, 0.36, poleH + 1.5, 7);
+        const poleInst = new THREE.InstancedMesh(mastGeo, trussMat, mastPositions.length);
+        const barInst = new THREE.InstancedMesh(new THREE.BoxGeometry(3.8, 0.28, 0.45), trussMat, mastPositions.length);
+        const headInst = new THREE.InstancedMesh(new THREE.BoxGeometry(3.6, 1.05, 0.55), new THREE.MeshBasicMaterial({ color: 0xf8fbff }), mastPositions.length);
+        mastPositions.forEach((mp, idx) => {
+          dummy.position.set(mp.p.x, mp.p.y + (poleH - 1.5) * 0.5, mp.p.z);
+          dummy.rotation.set(0, mp.yaw, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix();
+          poleInst.setMatrixAt(idx, dummy.matrix);
+          dummy.position.set(mp.p.x, mp.p.y + poleH - 0.1, mp.p.z); dummy.updateMatrix();
+          barInst.setMatrixAt(idx, dummy.matrix);
+          dummy.position.set(mp.p.x, mp.p.y + poleH + 0.45, mp.p.z);
+          dummy.rotation.set(0.18, mp.yaw, 0); dummy.updateMatrix();
+          headInst.setMatrixAt(idx, dummy.matrix);
+        });
+        poleInst.instanceMatrix.needsUpdate = true;
+        barInst.instanceMatrix.needsUpdate = true;
+        headInst.instanceMatrix.needsUpdate = true;
+        trackGroup.add(poleInst, barInst, headInst);
+      }
       mastPositions.forEach((mp, idx) => {
-        dummy.position.set(mp.p.x, mp.p.y + 8.2, mp.p.z);
-        dummy.rotation.set(0, mp.yaw, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix();
-        poleInst.setMatrixAt(idx, dummy.matrix);
-        dummy.position.set(mp.p.x, mp.p.y + 16.6, mp.p.z); dummy.updateMatrix();
-        headInst.setMatrixAt(idx, dummy.matrix);
         if (isNight || isDesert || idx % 2 === 0) {
-          glowPts.push(mp.p.x, mp.p.y + 16.6, mp.p.z);
+          glowPts.push(mp.p.x, mp.p.y + poleH + 0.4, mp.p.z);
         }
       });
-      poleInst.instanceMatrix.needsUpdate = true;
-      headInst.instanceMatrix.needsUpdate = true;
-      trackGroup.add(poleInst, headInst);
-      if (glowPts.length > 0) {
+      if (glowPts.length > 0 && (isNight || isDesert || isStreetNight)) {
         const gGeo = new THREE.BufferGeometry();
         gGeo.setAttribute('position', new THREE.Float32BufferAttribute(glowPts, 3));
         const gMat = new THREE.PointsMaterial({
           map: getLampGlowTex(),
-          size: isNight ? 19 : 12,
+          size: isNight ? 19 : 11,
           sizeAttenuation: true,
           transparent: true,
           depthWrite: false,
@@ -534,48 +617,108 @@ export function buildBiomeAndProps({
     }
   }
 
-  // --- 8. City Skyscrapers (Night Street Circuits, Monaco, & Distant Park/Lake Skylines!) ---
+  // --- 8. Real CC0 3D City Buildings (Skyscrapers, Riviera Apartments, Luxury Hotels) + ambientCG PBR Facade Towers ---
   if (isStreetNight || isMonaco || isParkLake || biome === 'modern') {
-    const facadeTex = isMonaco ? getMonacoFacadeTex() : getCachedTex(texLoader, '/textures/city_facade.jpg', 1, 2, true, 2);
-    const bMat = isNight || isStreetNight
-      ? new THREE.MeshBasicMaterial({ map: facadeTex, color: isNight ? 0xe8f0ff : 0xffffff })
-      : isLowGfx
-        ? new THREE.MeshLambertMaterial({ map: facadeTex })
-        : new THREE.MeshStandardMaterial({ map: facadeTex, roughness: 0.76, metalness: 0.08 });
-    const bCount = isLowGfx ? 28 : (isStreetNight || isMonaco) ? 90 : 34;
-    const bGeo = new THREE.BoxGeometry(1, 1, 1);
-    const bInst = new THREE.InstancedMesh(bGeo, bMat, bCount);
-    let placed = 0;
-    const minD = (isStreetNight || isMonaco) ? 48 : 185;
+    // Gather clean building positions once, then split across real 3D GLBs & PBR skyscraper towers!
+    const bPts = [];
+    const targetB = isLowGfx ? 28 : (isStreetNight || isMonaco) ? 90 : 38;
+    const minD = (isStreetNight || isMonaco) ? 48 : 175;
     const maxD = (isStreetNight || isMonaco) ? (trackDef.demTerrain ? 480 : 280) : 580;
-    for (let attempt = 0; attempt < 4200 && placed < bCount; attempt++) {
-      const wx = cx + (rand() - 0.5) * (trackDef.demTerrain ? 1750 : 1400);
-      const wz = cz + (rand() - 0.5) * (trackDef.demTerrain ? 1750 : 1400);
+    for (let attempt = 0; attempt < 4600 && bPts.length < targetB; attempt++) {
+      const wx = cx + (rand() - 0.5) * (trackDef.demTerrain ? 1750 : 1420);
+      const wz = cz + (rand() - 0.5) * (trackDef.demTerrain ? 1750 : 1420);
       if (wx > 4 && wx < 78 && wz > -145 && wz < 85) continue;
       if (wx < -4 && wx > -72 && wz > -140 && wz < 70) continue;
       const d = distanceToCenterline(wx, wz);
       if (d < minD || d > maxD) continue;
       const wy = sampleRenderedTerrainY(wx, wz);
-      // Keep Monaco buildings strictly on Monte Carlo / La Turbie land — never in Port Hercule sea!
       if (trackDef.demTerrain && wy < 2.2) continue;
-      const w = isMonaco ? 20 + rand() * 20 : 22 + rand() * 32;
-      const dep = isMonaco ? 18 + rand() * 18 : 22 + rand() * 32;
-      const h = isMonaco ? 34 + rand() * 44 : 34 + rand() * 92;
-      // Sink steep-cliffside Monaco buildings deeply so downhill corners never float in mid-air
-      const sink = trackDef.demTerrain ? 18 : 2;
-      dummy.position.set(wx, wy + h * 0.5 - sink, wz);
-      dummy.rotation.set(0, rand() * Math.PI, 0);
-      dummy.scale.set(w, h, dep);
-      dummy.updateMatrix();
-      bInst.setMatrixAt(placed, dummy.matrix);
-      const shade = isNight ? 0.85 + rand() * 0.25 : 0.88 + rand() * 0.16;
-      tint.setRGB(shade, shade, shade * (isNight ? 1.06 : 1.0));
-      bInst.setColorAt(placed++, tint);
+      bPts.push({
+        wx, wz, wy,
+        w: isMonaco ? 20 + rand() * 20 : 22 + rand() * 30,
+        dep: isMonaco ? 18 + rand() * 18 : 22 + rand() * 30,
+        h: isMonaco ? 32 + rand() * 44 : 36 + rand() * 94,
+        rotY: rand() * Math.PI * 2,
+        sink: trackDef.demTerrain ? 16 : 2,
+        kind: rand(),
+      });
     }
-    bInst.count = placed;
-    bInst.instanceMatrix.needsUpdate = true;
-    if (bInst.instanceColor) bInst.instanceColor.needsUpdate = true;
-    trackGroup.add(bInst);
+
+    const heroApartPts = [];
+    const heroSkyPts = [];
+    const heroHotelPts = [];
+    const pbrTowerPts = [];
+    bPts.forEach((bp, i) => {
+      if (isMonaco && cc0.apartment && heroApartPts.length < 8 && i % 3 !== 2) heroApartPts.push(bp);
+      else if (isMonaco && cc0.hotel && heroHotelPts.length < 2 && i % 6 === 2) heroHotelPts.push(bp);
+      else if (!isMonaco && cc0.skyscraper && heroSkyPts.length < 10 && i % 2 === 0) heroSkyPts.push(bp);
+      else if (!isMonaco && cc0.hotel && heroHotelPts.length < 2 && i % 7 === 1) heroHotelPts.push(bp);
+      else pbrTowerPts.push(bp);
+    });
+
+    const placeGLBBuildings = (modelObj, list) => {
+      if (!modelObj || list.length === 0) return;
+      const bx = Math.max(0.2, modelObj.size.x);
+      const by = Math.max(0.2, modelObj.size.y);
+      const bz = Math.max(0.2, modelObj.size.z);
+      for (const part of (modelObj.parts || [{ geometry: modelObj.geometry, material: modelObj.material }])) {
+        const inst = new THREE.InstancedMesh(part.geometry, part.material, list.length);
+        list.forEach((bp, idx) => {
+          dummy.position.set(bp.wx, bp.wy - bp.sink, bp.wz);
+          dummy.rotation.set(0, bp.rotY, 0);
+          dummy.scale.set(bp.w / bx, bp.h / by, bp.dep / bz);
+          dummy.updateMatrix();
+          inst.setMatrixAt(idx, dummy.matrix);
+        });
+        inst.instanceMatrix.needsUpdate = true;
+        inst.frustumCulled = true;
+        trackGroup.add(inst);
+      }
+    };
+
+    placeGLBBuildings(cc0.apartment, heroApartPts);
+    placeGLBBuildings(cc0.skyscraper, heroSkyPts);
+    placeGLBBuildings(cc0.hotel, heroHotelPts);
+
+    if (pbrTowerPts.length > 0) {
+      let bMat;
+      if (isMonaco) {
+        const facadeTex = getMonacoFacadeTex();
+        bMat = isLowGfx
+          ? new THREE.MeshLambertMaterial({ map: facadeTex })
+          : new THREE.MeshStandardMaterial({ map: facadeTex, roughness: 0.74, metalness: 0.08 });
+      } else if (isNight || isStreetNight) {
+        const fMap = getCachedTex(texLoader, '/textures/pbr/facade015/color.jpg', 1, 2, true, 2);
+        const fEmi = getCachedTex(texLoader, '/textures/pbr/facade015/emission.jpg', 1, 2, true, 2);
+        const fNor = getCachedTex(texLoader, '/textures/pbr/facade015/normalgl.jpg', 1, 2, false, 1);
+        bMat = isLowGfx
+          ? new THREE.MeshBasicMaterial({ map: fMap, color: 0xe8f0ff })
+          : new THREE.MeshStandardMaterial({ map: fMap, normalMap: fNor, emissiveMap: fEmi, emissive: 0xffe4b5, emissiveIntensity: 0.85, roughness: 0.35, metalness: 0.45 });
+      } else {
+        const fMap = getCachedTex(texLoader, '/textures/pbr/facade021a/color.jpg', 1, 2, true, 2);
+        const fNor = getCachedTex(texLoader, '/textures/pbr/facade021a/normalgl.jpg', 1, 2, false, 1);
+        const fMet = getCachedTex(texLoader, '/textures/pbr/facade021a/metalness.jpg', 1, 2, false, 1);
+        const fRgh = getCachedTex(texLoader, '/textures/pbr/facade021a/roughness.jpg', 1, 2, false, 1);
+        bMat = isLowGfx
+          ? new THREE.MeshLambertMaterial({ map: fMap })
+          : new THREE.MeshStandardMaterial({ map: fMap, normalMap: fNor, metalnessMap: fMet, roughnessMap: fRgh, roughness: 0.42, metalness: 0.65, envMapIntensity: 1.15 });
+      }
+      const bGeo = new THREE.BoxGeometry(1, 1, 1);
+      const bInst = new THREE.InstancedMesh(bGeo, bMat, pbrTowerPts.length);
+      pbrTowerPts.forEach((bp, idx) => {
+        dummy.position.set(bp.wx, bp.wy + bp.h * 0.5 - bp.sink, bp.wz);
+        dummy.rotation.set(0, bp.rotY, 0);
+        dummy.scale.set(bp.w, bp.h, bp.dep);
+        dummy.updateMatrix();
+        bInst.setMatrixAt(idx, dummy.matrix);
+        const shade = isNight ? 0.85 + rand() * 0.25 : 0.88 + rand() * 0.16;
+        tint.setRGB(shade, shade, shade * (isNight ? 1.06 : 1.0));
+        bInst.setColorAt(idx, tint);
+      });
+      bInst.instanceMatrix.needsUpdate = true;
+      if (bInst.instanceColor) bInst.instanceColor.needsUpdate = true;
+      trackGroup.add(bInst);
+    }
   }
 
   // --- 9. Unique Iconic 3D Hero Landmark per circuit (visible straight ahead from start grid in 2 seconds!) ---

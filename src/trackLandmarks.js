@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { getCC0Models } from './cc0Models.js';
 
 function makeCanvasTex(w, h, drawFn, repeatX = 1, repeatY = 1) {
   const c = document.createElement('canvas');
@@ -90,17 +91,55 @@ export function buildTrackLandmark({ trackGroup, trackDef, samples, numSamples, 
     return { x: px + 140, z: pz + 160 };
   }
 
+  const cc0 = getCC0Models();
+
+  function addInstancedMulti(model, placements, scaleFn, rotFn) {
+    if (!model || !placements.length) return;
+    const dm = new THREE.Object3D();
+    for (const part of (model.parts || [{ geometry: model.geometry, material: model.material }])) {
+      const inst = new THREE.InstancedMesh(part.geometry, part.material, placements.length);
+      placements.forEach((p, idx) => {
+        dm.position.set(p.x, p.y, p.z);
+        rotFn(p, dm);
+        scaleFn(p, dm);
+        dm.updateMatrix();
+        inst.setMatrixAt(idx, dm.matrix);
+      });
+      inst.instanceMatrix.needsUpdate = true;
+      inst.frustumCulled = true;
+      trackGroup.add(inst);
+    }
+  }
+
   function addFerrisWheel(px, pz, radius, rimHex, spokeHex, minD = 52) {
     const spot = safeSpot(px, pz, minD);
     const g = new THREE.Group();
-    const rim = new THREE.Mesh(new THREE.TorusGeometry(radius, 1.8, 7, 28), new THREE.MeshBasicMaterial({ color: rimHex }));
-    rim.position.y = radius + 10;
-    const inner = new THREE.Mesh(new THREE.TorusGeometry(radius * 0.78, 0.75, 5, 24), new THREE.MeshBasicMaterial({ color: spokeHex }));
-    inner.position.y = radius + 10;
-    const leg1 = new THREE.Mesh(new THREE.BoxGeometry(2.6, radius + 18, 2.6), steelMat);
-    leg1.position.set(-radius * 0.30, (radius + 10) * 0.5, 0); leg1.rotation.z = -0.22;
-    const leg2 = leg1.clone(); leg2.position.x = radius * 0.30; leg2.rotation.z = 0.22;
-    g.add(rim, inner, leg1, leg2);
+    if (cc0.ferris) {
+      const targetH = radius * 2.18;
+      const sc = targetH / Math.max(0.2, cc0.ferris.size.y);
+      const wheelGrp = new THREE.Group();
+      for (const part of (cc0.ferris.parts || [{ geometry: cc0.ferris.geometry, material: cc0.ferris.material }])) {
+        const m = new THREE.Mesh(part.geometry, part.material);
+        m.scale.set(sc, sc, sc);
+        wheelGrp.add(m);
+      }
+      g.add(wheelGrp);
+      const glowRim = new THREE.Mesh(
+        new THREE.TorusGeometry(radius * 0.92, 1.05, 6, 28),
+        new THREE.MeshBasicMaterial({ color: rimHex, transparent: true, opacity: 0.72 })
+      );
+      glowRim.position.y = targetH * 0.54;
+      g.add(glowRim);
+    } else {
+      const rim = new THREE.Mesh(new THREE.TorusGeometry(radius, 1.8, 7, 28), new THREE.MeshBasicMaterial({ color: rimHex }));
+      rim.position.y = radius + 10;
+      const inner = new THREE.Mesh(new THREE.TorusGeometry(radius * 0.78, 0.75, 5, 24), new THREE.MeshBasicMaterial({ color: spokeHex }));
+      inner.position.y = radius + 10;
+      const leg1 = new THREE.Mesh(new THREE.BoxGeometry(2.6, radius + 18, 2.6), steelMat);
+      leg1.position.set(-radius * 0.30, (radius + 10) * 0.5, 0); leg1.rotation.z = -0.22;
+      const leg2 = leg1.clone(); leg2.position.x = radius * 0.30; leg2.rotation.z = 0.22;
+      g.add(rim, inner, leg1, leg2);
+    }
     g.position.set(spot.x, 0, spot.z);
     g.lookAt(0, 18, 0);
     trackGroup.add(g);
@@ -147,12 +186,20 @@ export function buildTrackLandmark({ trackGroup, trackDef, samples, numSamples, 
         trackGroup.add(dome);
       }
     } else if (id === 'monaco') {
-      const lhSpot = safeSpot(125, -40, 58);
-      const lh = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 3.2, 22, 10), whiteMat);
-      lh.position.set(lhSpot.x, 11, lhSpot.z);
-      const cap = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 2.6, 4, 10), new THREE.MeshBasicMaterial({ color: 0xdc2626 }));
-      cap.position.set(lhSpot.x, 22, lhSpot.z);
-      trackGroup.add(lh, cap);
+      // Port Hercule real 3D cc0_lighthouse.glb is placed below in the Monaco landmark section.
+      const hSpot = safeSpot(125, -40, 58);
+      if (cc0.hotel) {
+        const hs = 28.0 / Math.max(0.2, cc0.hotel.size.y);
+        const hGrp = new THREE.Group();
+        for (const part of (cc0.hotel.parts || [{ geometry: cc0.hotel.geometry, material: cc0.hotel.material }])) {
+          const hm = new THREE.Mesh(part.geometry, part.material);
+          hm.scale.set(hs, hs, hs);
+          hGrp.add(hm);
+        }
+        hGrp.position.set(hSpot.x, Math.max(0, sampleRenderedTerrainY(hSpot.x, hSpot.z) - 2), hSpot.z);
+        hGrp.lookAt(0, 12, 0);
+        trackGroup.add(hGrp);
+      }
     } else if (id === 'silverstone') {
       for (let h = 0; h < 2; h++) {
         const hs = safeSpot(-92 - h * 46, 130 + h * 18, 58);
@@ -208,7 +255,7 @@ export function buildTrackLandmark({ trackGroup, trackDef, samples, numSamples, 
     boatTrim.position.set(0, 92, 0);
     mbs.add(boat, boatTrim);
     mbs.position.set(spot.x, 0, spot.z);
-    mbs.lookAt(0, 20, -20);
+    mbs.lookAt(0, 0, -20);
     trackGroup.add(mbs);
     addFerrisWheel(-62, 185, 42, 0xa855f7, 0xe879f9, 48);
     return;
@@ -294,28 +341,41 @@ export function buildTrackLandmark({ trackGroup, trackDef, samples, numSamples, 
     sea.position.set(-760, -1.4, 30);
     trackGroup.add(sea);
 
-    // Luxury superyachts moored cleanly in real Port Hercule water basin (rescaled for 3.35 km!)
+    // Luxury superyachts moored cleanly in real Port Hercule water basin (real 3D cc0_yacht.glb!)
     const yachtSpots = [
       [-145, -82, 0.12], [-180, -55, 0.08], [-158, -18, 0.15],
       [-196, 16, -0.05], [-164, 52, 0.2], [-228, -108, 0.1],
       [-255, -45, -0.12], [-268, 28, 0.05], [-318, -88, 0.22],
       [-345, -14, 0.04], [-380, 58, -0.08], [-415, -125, 0.18],
     ];
-    const yHull = new THREE.InstancedMesh(new THREE.BoxGeometry(6.8, 3.4, 21), whiteMat, yachtSpots.length);
-    const yDeck = new THREE.InstancedMesh(new THREE.BoxGeometry(4.6, 2.6, 11), new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.35, metalness: 0.1 }), yachtSpots.length);
-    const dm = new THREE.Object3D();
-    let yp = 0;
+    const validYachts = [];
     for (let i = 0; i < yachtSpots.length; i++) {
       const [yx, yz, ry] = yachtSpots[i];
       if (distanceToCenterline(yx, yz) < 28) continue;
       if (sampleRenderedTerrainY(yx, yz) > 0.2) continue;
-      dm.position.set(yx, -0.25, yz); dm.rotation.set(0, ry, 0); dm.scale.set(1, 1, 1); dm.updateMatrix();
-      yHull.setMatrixAt(yp, dm.matrix);
-      dm.position.y = 2.4; dm.updateMatrix();
-      yDeck.setMatrixAt(yp++, dm.matrix);
+      validYachts.push({ x: yx, y: -1.45, z: yz, ry, sc: 0.85 + (i % 3) * 0.24 });
     }
-    yHull.count = yp; yDeck.count = yp;
-    yHull.instanceMatrix.needsUpdate = true; yDeck.instanceMatrix.needsUpdate = true;
+    if (cc0.yacht && validYachts.length > 0) {
+      const lenAxis = Math.max(0.2, cc0.yacht.size.x, cc0.yacht.size.z);
+      const baseScale = 24.0 / lenAxis;
+      addInstancedMulti(
+        cc0.yacht, validYachts,
+        (p, dm) => { const s = baseScale * p.sc; dm.scale.set(s, s, s); },
+        (p, dm) => { dm.rotation.set(0, p.ry, 0); }
+      );
+    } else if (validYachts.length > 0) {
+      const yHull = new THREE.InstancedMesh(new THREE.BoxGeometry(6.8, 3.4, 21), whiteMat, validYachts.length);
+      const yDeck = new THREE.InstancedMesh(new THREE.BoxGeometry(4.6, 2.6, 11), new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.35, metalness: 0.1 }), validYachts.length);
+      const dm = new THREE.Object3D();
+      validYachts.forEach((p, idx) => {
+        dm.position.set(p.x, -0.25, p.z); dm.rotation.set(0, p.ry, 0); dm.scale.set(1, 1, 1); dm.updateMatrix();
+        yHull.setMatrixAt(idx, dm.matrix);
+        dm.position.y = 2.4; dm.updateMatrix();
+        yDeck.setMatrixAt(idx, dm.matrix);
+      });
+      yHull.instanceMatrix.needsUpdate = true; yDeck.instanceMatrix.needsUpdate = true;
+      trackGroup.add(yHull, yDeck);
+    }
 
     // Classic Belle Epoque Monte Carlo Casino with twin copper-green domes beside Casino Square!
     const casSample = samples[Math.round(numSamples * 0.27) % numSamples];
@@ -333,22 +393,38 @@ export function buildTrackLandmark({ trackGroup, trackDef, samples, numSamples, 
     casino.position.set(casBase.x, casY - 4, casBase.z);
     casino.lookAt(casSample.pos.x, casY, casSample.pos.z);
 
-    // Classic red-and-white Port Hercule breakwater lighthouse!
+    // Classic Port Hercule breakwater lighthouse (real 3D cc0_lighthouse.glb!)
     const lhSpot = safeSpot(-128, -98, 30);
-    const lh = new THREE.Group();
-    const lhBase = new THREE.Mesh(new THREE.CylinderGeometry(2.3, 3.2, 13, 10), whiteMat);
-    lhBase.position.y = 6.5;
-    const lhTop = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.3, 3.4, 10), new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.45 }));
-    lhTop.position.y = 14.5;
-    const lhLamp = new THREE.Mesh(new THREE.SphereGeometry(1.4, 8, 6), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
-    lhLamp.position.y = 16.8;
-    lh.add(lhBase, lhTop, lhLamp);
-    lh.position.set(lhSpot.x, -0.5, lhSpot.z);
-    trackGroup.add(yHull, yDeck, lh, casino);
+    if (cc0.lighthouse) {
+      const lhGrp = new THREE.Group();
+      const lScale = 22.0 / Math.max(0.2, cc0.lighthouse.size.y);
+      for (const part of (cc0.lighthouse.parts || [{ geometry: cc0.lighthouse.geometry, material: cc0.lighthouse.material }])) {
+        const lm = new THREE.Mesh(part.geometry, part.material);
+        lm.scale.set(lScale, lScale, lScale);
+        lhGrp.add(lm);
+      }
+      const lhLamp = new THREE.Mesh(new THREE.SphereGeometry(1.4, 8, 6), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
+      lhLamp.position.y = 20.5;
+      lhGrp.add(lhLamp);
+      lhGrp.position.set(lhSpot.x, -1.2, lhSpot.z);
+      trackGroup.add(lhGrp);
+    } else {
+      const lh = new THREE.Group();
+      const lhBase = new THREE.Mesh(new THREE.CylinderGeometry(2.3, 3.2, 13, 10), whiteMat);
+      lhBase.position.y = 6.5;
+      const lhTop = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.3, 3.4, 10), new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.45 }));
+      lhTop.position.y = 14.5;
+      const lhLamp = new THREE.Mesh(new THREE.SphereGeometry(1.4, 8, 6), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
+      lhLamp.position.y = 16.8;
+      lh.add(lhBase, lhTop, lhLamp);
+      lh.position.set(lhSpot.x, -0.5, lhSpot.z);
+      trackGroup.add(lh);
+    }
+    trackGroup.add(casino);
     return;
   }
 
-  // 7. MIAMI — Bright turquoise Fake Marina + yachts + pastel pink/teal Hard Rock canopy!
+  // 7. MIAMI — Bright turquoise Marina + real 3D CC0 yachts + pastel pink/teal Hard Rock canopy!
   if (id === 'miami') {
     const marina = new THREE.Mesh(
       new THREE.PlaneGeometry(180, 260),
@@ -356,6 +432,22 @@ export function buildTrackLandmark({ trackGroup, trackDef, samples, numSamples, 
     );
     marina.rotation.x = -Math.PI / 2; marina.position.set(130, -1.25, 110);
     trackGroup.add(marina);
+    if (cc0.yacht) {
+      const mYachts = [
+        { x: 95, y: -1.1, z: 58, ry: 0.2, sc: 0.85 },
+        { x: 132, y: -1.1, z: 75, ry: -0.1, sc: 1.05 },
+        { x: 158, y: -1.1, z: 120, ry: 0.15, sc: 0.92 },
+        { x: 112, y: -1.1, z: 148, ry: -0.22, sc: 0.80 },
+        { x: 142, y: -1.1, z: 185, ry: 0.08, sc: 1.0 },
+      ].filter((p) => distanceToCenterline(p.x, p.z) >= 26);
+      const lenAxis = Math.max(0.2, cc0.yacht.size.x, cc0.yacht.size.z);
+      const baseScale = 22.0 / lenAxis;
+      addInstancedMulti(
+        cc0.yacht, mYachts,
+        (p, dm) => { const s = baseScale * p.sc; dm.scale.set(s, s, s); },
+        (p, dm) => { dm.rotation.set(0, p.ry, 0); }
+      );
+    }
     const roofSpot = safeSpot(62, 185, 52);
     const stadium = new THREE.Mesh(new THREE.CylinderGeometry(52, 58, 18, 20), whiteMat);
     stadium.position.set(roofSpot.x, 9, roofSpot.z);
@@ -582,14 +674,29 @@ export function buildTrackLandmark({ trackGroup, trackDef, samples, numSamples, 
   }
   if (id === 'melbourne') {
     const spot = safeSpot(66, 195, 50);
-    const g = new THREE.Group();
-    const heights = [48, 66, 54, 42];
-    heights.forEach((h, i) => {
-      const tw = new THREE.Mesh(new THREE.BoxGeometry(15, h, 14), new THREE.MeshLambertMaterial({ color: i % 2 === 0 ? 0x1e3a8a : 0x334155 }));
-      tw.position.set((i - 1.5) * 20, h * 0.5, 0);
-      g.add(tw);
-    });
-    g.position.set(spot.x, 0, spot.z);
-    trackGroup.add(g);
+    if (cc0.skyscraper) {
+      const sPts = [
+        { x: spot.x - 32, y: 0, z: spot.z, h: 52, ry: 0.2 },
+        { x: spot.x - 8, y: 0, z: spot.z + 10, h: 72, ry: 0.8 },
+        { x: spot.x + 18, y: 0, z: spot.z - 6, h: 58, ry: 1.4 },
+        { x: spot.x + 38, y: 0, z: spot.z + 12, h: 46, ry: 2.1 },
+      ];
+      const baseH = Math.max(0.2, cc0.skyscraper.size.y);
+      addInstancedMulti(
+        cc0.skyscraper, sPts,
+        (p, dm) => { const s = p.h / baseH; dm.scale.set(s * 0.9, s, s * 0.9); },
+        (p, dm) => { dm.rotation.set(0, p.ry, 0); }
+      );
+    } else {
+      const g = new THREE.Group();
+      const heights = [48, 66, 54, 42];
+      heights.forEach((h, i) => {
+        const tw = new THREE.Mesh(new THREE.BoxGeometry(15, h, 14), new THREE.MeshLambertMaterial({ color: i % 2 === 0 ? 0x1e3a8a : 0x334155 }));
+        tw.position.set((i - 1.5) * 20, h * 0.5, 0);
+        g.add(tw);
+      });
+      g.position.set(spot.x, 0, spot.z);
+      trackGroup.add(g);
+    }
   }
 }

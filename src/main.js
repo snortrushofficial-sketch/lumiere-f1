@@ -2221,9 +2221,11 @@ window.__LUMIERE__ = {
       await buildWorld();
     }
   },
-  setTrack: async (id) => {
-    if (TRACKS.some((t) => t.id === id)) {
+  setTrack: async (id, useDefaultWeather = false) => {
+    const tDef = TRACKS.find((t) => t.id === id);
+    if (tDef) {
       selectedTrackId = id;
+      if (useDefaultWeather && tDef.defaultWeather) selectedWeatherId = tDef.defaultWeather;
       try { localStorage.setItem('lumiere_track', id); } catch {}
       await buildWorld();
     }

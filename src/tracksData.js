@@ -4,6 +4,7 @@
 // so all 12 staggered grid slots (z = -10..-98) sit straight on the main straight on EVERY track.
 
 import monacoOsm from './data/monacoOsm.json';
+import singaporeOsm from './data/singaporeOsm.json';
 
 export const TRACKS = [
   {
@@ -269,17 +270,14 @@ export const TRACKS = [
     id: 'singapore', name: 'Singapore Grand Prix', shortName: 'Singapore', city: 'Marina Bay', country: 'Singapore',
     flag: { type: 'h', colors: ['#ef3340', '#ffffff'] },
     biome: 'street_night', defaultWeather: 'night', kerbStyle: 'red_white',
-    lengthLabel: '2.30 km', elevLabel: '4 m', cornersLabel: '19',
+    lengthLabel: '4.97 km', elevLabel: '4 m', cornersLabel: '19',
+    isOsmReal: true, osmCredit: '© OpenStreetMap contributors',
     grassTex: '/textures/grass_rich.jpg', treeTex: '/textures/pbr/tree_palm.png', treeScale: 0.95,
     hillPalette: { lush: 0x263442, meadow: 0x354656, moss: 0x1a2530, rock: 0x485868 },
     bannerColor: '#3b0764', bannerAccent: '#a855f7',
     hasFerrisWheel: true,
     theme: { barrier: 0x7e22ce, roof: 0x1e1b4b, pit: 0xede9fe, verge: 0x334155, asphalt: 0xaab0ba, kerbTint: 0xe9d5ff, stand: 0xa855f7 },
-    controlPoints: [
-      [0,0,0],[0,0,148],[-68,0,148],[-76,0,222],[-158,0,222],[-172,0,128],
-      [-232,0,115],[-240,0,22],[-190,0,-25],[-218,0,-112],[-148,0,-148],
-      [-105,0,-102],[-68,0,-172],[-14,0,-152],[0,0,-124],
-    ],
+    controlPoints: singaporeOsm.controlPoints,
   },
   {
     id: 'austin', name: 'United States GP', shortName: 'USA (Austin)', city: 'Austin', country: 'USA',

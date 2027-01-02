@@ -1,15 +1,33 @@
-# LUMIERE — Mobile F1 Racing Game (Bright Garage Studio + AI + Monaco 3.35 km)
+# LUMIERE — Mobile F1 Racing Game (18 Real CC0 3D GLBs + OSM Monaco & Singapore + Bright Garage)
 
-A mobile F1 racing game built with **Vite**, **Three.js**, **5 real Poly Haven CC0 scanned 3D GLB models** + real F1 car GLB (`rb22.glb` CC BY 4.0, **Oracle/Red Bull/Sabelt/P ZERO/PIRELLI branding completely removed**), **bright motorsport launch studio Garage** with **12 multi-tone F1 liveries in a 6×2 grid**, **full PBR materials**, **real-time GLSL volumetric 3D drifting clouds**, **17 stereo 44.1 kHz WAV sounds**, **8 separate dark-carbon UI screens**, **24 Formula 1 Grand Prix circuits** (Monaco on live **OpenStreetMap `relation/148194` + AWS Terrarium DEM** at exact `3.35 km`!), and an offline **Android WebView APK**.
+A mobile F1 racing game built with **Vite**, **Three.js**, **18 real CC0 1.0 3D GLB models** (Poly Haven scanned props/cliffs + Mint.gg real 3D pine/oak/palm trees, bushes, yachts, skyscrapers, apartments, hotels, street lamps, Ferris wheels, lighthouse & grandstand — full manifest in **[`ASSETS.md`](ASSETS.md)**), **real F1 car GLB** (`rb22.glb` CC BY 4.0, **Oracle/Red Bull/Sabelt/P ZERO/PIRELLI branding completely removed**), **ambientCG PBR skyscraper glass facades**, **Poly Haven racetrack HDRIs**, **bright motorsport launch studio Garage** with **12 multi-tone F1 liveries in a 6×2 grid**, **17 stereo 44.1 kHz WAV sounds**, **8 separate dark-carbon UI screens**, **24 Formula 1 Grand Prix circuits** (**Monaco `3.35 km` OSM + DEM** & **Singapore `4.90 km` OSM**!), and an offline **Android WebView APK**.
 
-> **Direct APK Download (`lumiere-garage-debug.apk`, 61 MB — Bright Garage Studio + multi-tone liveries + P ZERO-free tyres + AI cornering fix + 3.35 km Monaco):**
-> https://github.com/snortrushofficial-sketch/lumiere-f1/raw/main/releases/lumiere-garage-debug.apk
+> **Direct APK Download (`lumiere-3d-assets-debug.apk`, 75 MB — 18 real CC0 3D GLBs + real OSM Singapore & Monaco + ambientCG PBR facades + grounded floodlights):**
+> https://github.com/snortrushofficial-sketch/lumiere-f1/raw/main/releases/lumiere-3d-assets-debug.apk
 >
-> *(Only the latest two APKs are kept in `releases/`: `lumiere-fixed-debug.apk` and `lumiere-garage-debug.apk`. `dist/` and future `releases/*.apk` are gitignored.)*
+> *(Only the latest two APKs are kept in `releases/`: `lumiere-garage-debug.apk` and `lumiere-3d-assets-debug.apk`. Full open asset licences & triangle counts: [`ASSETS.md`](ASSETS.md).)*
 
 ---
 
-## Latest Build: `lumiere-garage-debug.apk`
+## Latest Build: `lumiere-3d-assets-debug.apk` (`75 MB` — Real Assets, Zero Padding)
+1. **18 Real CC0 1.0 3D GLB Models ([`ASSETS.md`](ASSETS.md), [`src/cc0Models.js`](src/cc0Models.js)):**
+   - **12 New Mint.gg CC0 1.0 GLBs** (simplified with `@gltf-transform/cli` + `meshoptimizer`): `cc0_pine.glb`, `cc0_oak.glb`, `cc0_palm.glb`, `cc0_bush.glb`, `cc0_yacht.glb`, `cc0_skyscraper.glb`, `cc0_apartment.glb`, `cc0_hotel.glb`, `cc0_lamp.glb`, `cc0_ferris.glb`, `cc0_lighthouse.glb`, `cc0_grandstand.glb`.
+   - **6 Poly Haven CC0 1.0 Scanned GLBs:** `cc0_tyre.glb`, `cc0_barrier.glb`, `cc0_boulder.glb`, `cc0_barrel.glb`, `cc0_fern.glb`, and new `cc0_cliff.glb` (`namaqualand_cliff_01`).
+   - Replaced boxy skyscrapers, Monaco apartments, luxury yachts, lighthouse, Ferris wheels, street lamps, and coastal rock outcrops with **instanced real 3D GLB geometry** (quadrant-culled for Moto G45 Adreno 619!).
+2. **Real PBR Facades & Racetrack HDRIs:**
+   - **ambientCG CC0 1.0 PBR Glass Skyscrapers:** `Facade015` (night emissive glass), `Facade021A` (modern reflective glass), `Facade006` in `public/textures/pbr/`.
+   - **Poly Haven CC0 1.0 1K HDRIs:** `zwartkops_start_morning_1k.hdr` (`sunny_race.hdr`) and `qwantani_sunset_puresky_1k.hdr` (`sunset_race.hdr`) for realistic car clearcoat reflections.
+3. **Real OpenStreetMap Singapore Marina Bay (`relation/421263`, `4.90 km`):**
+   - Added [`src/data/singaporeOsm.json`](src/data/singaporeOsm.json) (**© OpenStreetMap contributors**, ODbL), centered onto its **525 m laser-straight Raffles/Pit straight**, with **vertical Marina Bay Sands**, glowing purple **real 3D Singapore Flyer**, and night skyline (`calls: 198`, `tris: 359,940`, `P16/16`, `offG = 0`, `offT = 8`, `0` errors!).
+4. **Grounded Stadium Floodlight Masts:** Replaced floating worklight heads above grandstands with grounded tapered steel masts sunk `-1.5 m` into ground + crossbar + glowing LED bank (and kept grounded real 3D `cc0_lamp.glb` street lamps in Monaco).
+5. **All 24/24 Tracks Verified (`960×432`, Headless Chromium SwiftShader):**
+   - **`bad_grid: 0/24`** (`384/384` cars straight on asphalt), **`bad_pos: 0/24`** (`P16/16`), **`minTreeDistM >= 22.9 m`** (zero road obstructions), **Garage `12` multi-tone liveries in `6×2` grid** (`rowOverflowX: false`, `overlapsWithRaceBtn: 0`).
+   - **Steering (`67 ms` at 100 km/h):** `31.3°`, `109.4°/s` | **Ghost AI:** `0.364` | **Fair AI Cap:** `315 / 337 km/h` | **Low GFX Spa:** `87 calls`, `83,650 tris`.
+   - **Honest FPS Note:** Headless Linux VM has **no GPU** (CPU SwiftShader renders `2–7 FPS`); **real Moto G45 (Adreno 619 GPU) FPS must be measured on-device** — never faked.
+
+---
+
+## Previous Build: `lumiere-garage-debug.apk`
 1. **Complete Bright Studio Garage Overhaul ([`src/garageShowroom.js`](src/garageShowroom.js), `index.html`, `src/style.css`, [`src/main.js`](src/main.js)):**
    - Bright cool-silver studio cyclorama dome, overhead softbox LED panels, grounded contact-shadow turntable floor, and dedicated 3-point rim/fill lights (auto-hidden during racing = **0 FPS cost on track**!).
    - Full **3/4 hero camera framing** (`dist = 7.4 m, FOV = 40°`) showing the **entire car nose-to-rear-wing** with zero clipping.

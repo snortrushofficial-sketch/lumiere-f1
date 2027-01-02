@@ -112,11 +112,15 @@ export function computeAIInput(state, aiCfg, allCars, track, dt) {
   const targetSample = track.samples[(curIdx + lookSteps) % N];
 
   const desiredLatOffset = Math.max(
-    -5.0,
-    Math.min(5.0, targetSample.racingOffset + aiCfg.lineOffset + mem.passOffset + mem.defendOffset)
+    -3.6,
+    Math.min(3.6, targetSample.racingOffset + aiCfg.lineOffset + mem.passOffset + mem.defendOffset)
   );
-  const tx = targetSample.pos.x + targetSample.left.x * desiredLatOffset;
-  const tz = targetSample.pos.z + targetSample.left.z * desiredLatOffset;
+  // If an AI drifts close to kerb/edge, cancel passing move & recover smoothly onto asphalt!
+  const absLatNow = Math.abs(state.lateralOffset || 0);
+  const clampedTargetLat = absLatNow > 4.2 ? (state.lateralOffset > 0 ? 1.2 : -1.2) : desiredLatOffset;
+  if (absLatNow > 4.0) mem.passOffset *= 0.65;
+  const tx = targetSample.pos.x + targetSample.left.x * clampedTargetLat;
+  const tz = targetSample.pos.z + targetSample.left.z * clampedTargetLat;
 
   // Unified right-handed sign convention: steer = -1 => LEFT, steer = +1 => RIGHT
   const dxT = tx - state.x;
@@ -125,40 +129,49 @@ export function computeAIInput(state, aiCfg, allCars, track, dt) {
   const localLeft = dxT * lx + dzT * lz;
   const angleToTarget = Math.atan2(localLeft, localFwd > 0.5 ? localFwd : 0.5);
 
-  const steerDenom = Math.max(0.16, state.currentSteerLock * 1.18);
+  const steerDenom = Math.max(0.14, state.currentSteerLock * (absLatNow > 4.2 ? 0.92 : 1.12));
   let steer = -angleToTarget / steerDenom;
-  if (mem.mistakeTimer > 0) steer += mem.mistakeSteerBias;
+  if (mem.mistakeTimer > 0 && absLatNow < 3.6) steer += mem.mistakeSteerBias;
   if (steer > 1) steer = 1;
   else if (steer < -1) steer = -1;
 
-  // Look ahead for upcoming braking zones using identical physics spec
+  // Look ahead for upcoming braking zones using identical physics spec (longer 165m scan for tight hairpins!)
   let targetSpeed = aiCfg.maxSpeedCap;
-  const scanMax = Math.round(135 / track.ds);
+  const scanMax = Math.round(165 / track.ds);
   const brakeAbility = CAR_SPEC.brakeDecel * aiCfg.brakeEarlyFactor;
   for (let k = 1; k <= scanMax; k++) {
     const s = track.samples[(curIdx + k) % N];
-    const cornerSpeed = Math.min(CAR_SPEC.maxSpeed, s.safeSpeed * aiCfg.cornerConfidence);
+    // Cap corner confidence strictly on tight bends/hairpins so fast AI never washes off track!
+    const bendConf = s.isHairpin
+      ? Math.min(aiCfg.cornerConfidence, 0.80)
+      : s.absCurvature > 0.011
+        ? Math.min(aiCfg.cornerConfidence, 0.85)
+        : s.absCurvature > 0.006
+          ? Math.min(aiCfg.cornerConfidence, 0.90)
+          : aiCfg.cornerConfidence;
+    const cornerSpeed = Math.min(CAR_SPEC.maxSpeed, s.safeSpeed * bendConf);
     const dist = k * track.ds;
     const maxEntry = Math.sqrt(cornerSpeed * cornerSpeed + 2 * brakeAbility * dist);
     if (maxEntry < targetSpeed) targetSpeed = maxEntry;
   }
+  if (absLatNow > 4.6) targetSpeed = Math.min(targetSpeed, 42.0); // calm recovery lift off-line
 
   // Throttle & brake control based strictly on current speed vs targetSpeed
   let throttle = 0;
   let brake = 0;
   const speedErr = state.speed - targetSpeed;
-  if (speedErr > 1.8) {
-    brake = Math.min(1, (speedErr / 9.5) * (0.75 + 0.25 * aiCfg.brakeEarlyFactor));
+  if (speedErr > 1.2) {
+    brake = Math.min(1, (speedErr / 7.5) * (0.82 + 0.18 * aiCfg.brakeEarlyFactor));
     throttle = 0;
   } else if (speedErr > -0.8) {
-    throttle = 0.45 * aiCfg.throttleRate;
+    throttle = 0.42 * aiCfg.throttleRate;
     brake = 0;
   } else {
     throttle = Math.min(1, aiCfg.throttleRate);
-    if (Math.abs(steer) > 0.72) throttle *= 0.84;
+    if (Math.abs(steer) > 0.65) throttle *= 0.78;
   }
 
-  if (mem.mistakeTimer > 0) {
+  if (mem.mistakeTimer > 0 && absLatNow < 3.6) {
     throttle *= 1 - mem.mistakeThrottleCut;
   }
 

@@ -184,6 +184,7 @@ function buildImperfectGrassTex(baseUrl, seed = 42, isDry = false) {
 const TRACK_SCALE = 1.85;
 
 export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weatherDef = WEATHERS[0]) {
+  const runoffW = trackDef.isOsmReal ? 3.2 : RUNOFF_WIDTH;
   const effScale = trackDef.isOsmReal ? 1.0 : TRACK_SCALE;
   const controlPts = trackDef.controlPoints.map(([x, y, z]) => new THREE.Vector3(x * effScale, y, z * effScale));
   const curve = new THREE.CatmullRomCurve3(controlPts, true, 'catmullrom', 0.45);
@@ -369,7 +370,7 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
 
     let surface = 'asphalt';
     let surfaceYOffset = 0.015; // slight clearance above asphalt ribbon & decals so road never renders over car floor
-    if (absLat > halfTrack + KERB_WIDTH + RUNOFF_WIDTH) {
+    if (absLat > halfTrack + KERB_WIDTH + runoffW) {
       surface = 'grass';
       surfaceYOffset = 0.0;
     } else if (absLat > halfTrack + KERB_WIDTH) {
@@ -386,7 +387,7 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
       }
     }
 
-    const res = out || { sample: s, idx, y: 0, lateral: 0, absLat: 0, dist: 0, surface, maxBarrierOffset: halfTrack + KERB_WIDTH + RUNOFF_WIDTH };
+    const res = out || { sample: s, idx, y: 0, lateral: 0, absLat: 0, dist: 0, surface, maxBarrierOffset: halfTrack + KERB_WIDTH + runoffW };
     res.sample = s;
     res.idx = idx;
     res.y = baseY + surfaceYOffset;
@@ -394,7 +395,7 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
     res.absLat = absLat;
     res.dist = Math.abs(lateral);
     res.surface = surface;
-    res.maxBarrierOffset = halfTrack + KERB_WIDTH + RUNOFF_WIDTH;
+    res.maxBarrierOffset = halfTrack + KERB_WIDTH + runoffW;
     return res;
   }
 
@@ -819,7 +820,7 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
     trackGroup.add(bar);
     // DRS signpost board beside right edge of straight
     const brd = new THREE.Mesh(drsBoardGeo, drsBoardMat);
-    brd.position.copy(sStart.pos).addScaledVector(sStart.left, -(halfW + KERB_WIDTH + RUNOFF_WIDTH + 0.85));
+    brd.position.copy(sStart.pos).addScaledVector(sStart.left, -(halfW + KERB_WIDTH + runoffW + 0.85));
     brd.position.y += 2.3;
     brd.lookAt(sStart.pos.x - sStart.flatTan.x * 20, sStart.pos.y + 2.3, sStart.pos.z - sStart.flatTan.z * 20);
     trackGroup.add(brd);
@@ -861,7 +862,7 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
       0.84 - dry * 0.30 - moss * 0.22
     );
   } : null;
-  const vergeOuter = halfW + KERB_WIDTH + RUNOFF_WIDTH + 6.5;
+  const vergeOuter = halfW + KERB_WIDTH + runoffW + 6.5;
   trackGroup.add(buildRibbon(vergeOuter, halfW + 0.08, -0.025, 2.8, 7.5, grassVergeMat, 'verge_left', true, vergeColorFn));
   trackGroup.add(buildRibbon(-(halfW + 0.08), -vergeOuter, -0.025, 2.8, 7.5, grassVergeMat, 'verge_right', true, vergeColorFn));
 
@@ -883,7 +884,7 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
       if (!s0.isHairpin && s0.absCurvature <= 0.008) continue;
       for (const side of [1, -1]) {
         const iOff = side * (halfW + KERB_WIDTH - 0.05);
-        const oOff = side * (halfW + KERB_WIDTH + RUNOFF_WIDTH + 0.1);
+        const oOff = side * (halfW + KERB_WIDTH + runoffW + 0.1);
         const p0i = new THREE.Vector3().copy(s0.pos).addScaledVector(s0.left, iOff);
         const p0o = new THREE.Vector3().copy(s0.pos).addScaledVector(s0.left, oOff);
         const p1i = new THREE.Vector3().copy(s1.pos).addScaledVector(s1.left, iOff);
@@ -1018,7 +1019,7 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
   trackGroup.add(gridInst, gridSidesInst);
 
   // --- 7. Full PBR Corrugated Steel Armco Barriers + Tension-Cable Catch Fence ---
-  const barrierOffset = halfW + KERB_WIDTH + RUNOFF_WIDTH + 0.5;
+  const barrierOffset = halfW + KERB_WIDTH + runoffW + 0.5;
   const barrierColor = theme.barrier ?? 0xd8dee6;
   const barrierMat = isLowGfx
     ? new THREE.MeshLambertMaterial({ map: metalDiff, color: barrierColor, side: THREE.DoubleSide })

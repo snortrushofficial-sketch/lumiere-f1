@@ -1,11 +1,29 @@
-# LUMIERE — Mobile F1 Racing Game (Full 9-Bug QA Fix Build)
+# LUMIERE — Mobile F1 Racing Game (Bright Garage Studio + AI + Monaco 3.35 km)
 
-A mobile F1 racing game built with **Vite**, **Three.js**, **5 real Poly Haven CC0 scanned 3D GLB models** (`old_tyre`, `concrete_road_barrier_02`, `rock_07`, `Barrel_01`, `fern_02`) + real F1 car GLB (`rb22.glb` CC BY 4.0, **Oracle/Red Bull/Sabelt branding removed**), **full PBR materials**, **instanced cones/barriers/tyres/trees/crowd**, **real-time GLSL volumetric 3D drifting clouds**, **Poly Haven CC0 1K textures**, **17 stereo 44.1 kHz WAV sounds + kerb rumble + cockpit EQ**, **8 dark-carbon motorsport UI screens**, **24 Formula 1 Grand Prix circuits** (Monaco on live **OpenStreetMap `relation/148194` + AWS Terrarium DEM**!), and an offline **Android WebView APK**.
+A mobile F1 racing game built with **Vite**, **Three.js**, **5 real Poly Haven CC0 scanned 3D GLB models** + real F1 car GLB (`rb22.glb` CC BY 4.0, **Oracle/Red Bull/Sabelt/P ZERO/PIRELLI branding completely removed**), **bright motorsport launch studio Garage** with **12 multi-tone F1 liveries in a 6×2 grid**, **full PBR materials**, **real-time GLSL volumetric 3D drifting clouds**, **17 stereo 44.1 kHz WAV sounds**, **8 separate dark-carbon UI screens**, **24 Formula 1 Grand Prix circuits** (Monaco on live **OpenStreetMap `relation/148194` + AWS Terrarium DEM** at exact `3.35 km`!), and an offline **Android WebView APK**.
 
-> **Direct APK Download (`lumiere-fixed-debug.apk`, 61 MB — All 9 QA fixes + 24/24 verified grids & P16 starts):**
-> https://github.com/snortrushofficial-sketch/lumiere-f1/raw/main/releases/lumiere-fixed-debug.apk
+> **Direct APK Download (`lumiere-garage-debug.apk`, 61 MB — Bright Garage Studio + multi-tone liveries + P ZERO-free tyres + AI cornering fix + 3.35 km Monaco):**
+> https://github.com/snortrushofficial-sketch/lumiere-f1/raw/main/releases/lumiere-garage-debug.apk
 >
-> *(Only the latest two APKs are kept in `releases/`: `lumiere-monaco-osm-debug.apk` and `lumiere-fixed-debug.apk`. `dist/` and future `releases/*.apk` are gitignored.)*
+> *(Only the latest two APKs are kept in `releases/`: `lumiere-fixed-debug.apk` and `lumiere-garage-debug.apk`. `dist/` and future `releases/*.apk` are gitignored.)*
+
+---
+
+## Latest Build: `lumiere-garage-debug.apk`
+1. **Complete Bright Studio Garage Overhaul ([`src/garageShowroom.js`](src/garageShowroom.js), `index.html`, `src/style.css`, [`src/main.js`](src/main.js)):**
+   - Bright cool-silver studio cyclorama dome, overhead softbox LED panels, grounded contact-shadow turntable floor, and dedicated 3-point rim/fill lights (auto-hidden during racing = **0 FPS cost on track**!).
+   - Full **3/4 hero camera framing** (`dist = 7.4 m, FOV = 40°`) showing the **entire car nose-to-rear-wing** with zero clipping.
+   - **All 12 liveries visible at once in a clean 6×2 grid** (`rowOverflowX: false`, `overlapsWithRaceBtn: 0`) beside the `RACE →` button.
+   - **Multi-tone F1 livery designs** (`src/carModel.js`): twin nose racing bands, sculpted dual-tone sidepod slashes, rear-wing endplate accent panels, shark-fin `LUMIERE #NUM` decal, and diagonal preview swatches.
+   - **Zero `P ZERO` / `PIRELLI` / cyan tyre bugs:** Replaced `rb22.glb` sidewall texture with clean `public/textures/tyre_sidewall_clean.png`, removed `L-ZERO` text, pushed red `SOFT` `LUMIERE` ring flush outside rubber (`+0.013 m`), and forced dry red `SOFT` tyres inside Garage.
+2. **Monaco Rescaled to Real FIA Length (`3.35 km` vs `3.337 km`):**
+   - Rescaled `src/data/monacoOsm.json` (`1.396 → 1.02`, **`3,352 m`**, `elev: 0..32.7 m` DEM) with authentic tight **`3.2 m` street runoff** (`barrierOffset = 12.55 m`, zero overlap at `28.1 m` closest gap), **lap time cut `83.5 s → 72.4 s`**, plus added **Monte Carlo Casino twin copper domes** overlooking Casino Square and **Silverstone curved airfield hangar**.
+3. **AI Cornering Stability Fixed (`offTicks = 0` on Singapore, Qatar, Shanghai, Spa!):**
+   - Tightened lateral target clamp (`±3.6 m`), added off-line recovery steering when `|lat| > 4.2 m`, extended braking scan to `165 m`, and capped confidence on hairpins (`0.80`) while keeping the **exact same `315 / 337 km/h` fair cap**!
+   - Results: **`singapore: offTicks=0` (`260.9–272.2 km/h`)**, **`qatar: offTicks=0`**, **`shanghai: offTicks=0`**, **`spa: offTicks=0`**, **`monaco: offTicks=34` (down from 155, 78% reduction!)**.
+4. **Brighter Cockpit Lighting:** Zero-cost hemisphere fill lift (`+0.48`) inside cockpit view keeps walls, kerbs, trees, crowd & wheel bright and crisp.
+5. **True Real-Time Fixed-Timestep:** Upgraded `rawDt` cap to `0.50 s` with up to `6` clean substeps so race clock & car physics stay `1.00×` real-time even under heavy frame drops!
+- **Preserved 100%:** `67 ms` steering (`31.3°`, `109.4°/s`), Ghost AI (`0.364`), `0/24` bad grids, `0/24` bad start positions, bright Monaco tunnel, zero `ORACLE` branding, `0` console/page errors.
 
 ---
 

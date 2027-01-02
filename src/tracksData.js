@@ -119,7 +119,7 @@ export const TRACKS = [
     id: 'monaco', name: 'Monaco Grand Prix', shortName: 'Monaco', city: 'Monte Carlo', country: 'Monaco',
     flag: { type: 'h', colors: ['#ce1126', '#ffffff'] },
     biome: 'monaco', defaultWeather: 'sunny', kerbStyle: 'red_white',
-    lengthLabel: '4.59 km', elevLabel: '38 m DEM', cornersLabel: '19',
+    lengthLabel: '3.35 km', elevLabel: '33 m DEM', cornersLabel: '19',
     isOsmReal: true, osmCredit: '© OpenStreetMap contributors',
     grassTex: '/textures/grass_coastal.jpg', treeTex: '/textures/pbr/tree_palm.png', treeScale: 0.92,
     hillPalette: { lush: 0x5c7c52, meadow: 0x8a9276, moss: 0x486240, rock: 0xb7ab98 },

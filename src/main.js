@@ -10,6 +10,7 @@ import { createCarState, resetCarToGrid, stepCarPhysics, resolveCarCollisions, u
 import { computeAIInput } from './ai.js';
 import { EngineAudio } from './audio.js';
 import { preloadCC0Models } from './cc0Models.js';
+import { createGarageShowroom } from './garageShowroom.js';
 import {
   CAR_NUMBERS, F1_POINTS, MEDAL_DEFS,
   loadProfile, saveProfile, recordRaceResult, getLevelInfo,
@@ -194,7 +195,7 @@ function renderLiveryChips() {
   if (garageLiveryRowEl) {
     garageLiveryRowEl.innerHTML = PLAYER_LIVERIES.map((l) =>
       `<button type="button" class="garage-livery-card${l.id === selectedLiveryId ? ' active' : ''}" data-livery="${l.id}" title="${l.name}" aria-label="${l.name}">` +
-      `<div class="liv-swatch"><span style="background:${toHex(l.paint)}"></span><span style="background:${toHex(l.accent)}"></span><span style="background:${toHex(l.secondary)}"></span></div>` +
+      `<div class="liv-swatch" style="background:${toHex(l.paint)}"><span class="sw-stripe" style="background:${toHex(l.accent)}"></span><span class="sw-pin" style="background:${toHex(l.secondary)}"></span></div>` +
       `<span class="liv-name">${l.name}</span></button>`
     ).join('');
     garageLiveryRowEl.querySelectorAll('.garage-livery-card').forEach((btn) => {
@@ -303,6 +304,27 @@ sunLight.shadow.bias = -0.0007;
 sunLight.shadow.radius = 2.6;
 scene.add(sunLight);
 scene.add(sunLight.target);
+
+const garageShowroom = createGarageShowroom(scene);
+let savedGarageFog = null;
+let baseWeatherHemiInt = hemiLight.intensity;
+function syncGarageShowroom() {
+  const inGarage = mode === 'garage';
+  const tw = scene.getObjectByName('track_world');
+  if (tw) tw.visible = !inGarage;
+  if (inGarage) {
+    if (scene.fog) { savedGarageFog = scene.fog; scene.fog = null; }
+    if (aiFleet && aiFleet.group) aiFleet.group.visible = false;
+    if (playerEntry) {
+      const p = playerEntry.state;
+      garageShowroom.showAt(p.x, p.y, p.z, p.yaw);
+    }
+  } else {
+    garageShowroom.hide();
+    if (!scene.fog && savedGarageFog) { scene.fog = savedGarageFog; savedGarageFog = null; }
+    if (aiFleet && aiFleet.group) aiFleet.group.visible = true;
+  }
+}
 
 // Cached real Poly Haven HDRIs -> used as BOTH crisp cloud sky background AND PBR car reflection environment!
 const rgbeLoader = new RGBELoader();
@@ -459,6 +481,7 @@ function applyGraphicsAndWeather() {
   hemiLight.color.setHex(w.hemiSky);
   hemiLight.groundColor.setHex(w.hemiGround);
   hemiLight.intensity = w.hemiInt;
+  baseWeatherHemiInt = w.hemiInt;
   sunLight.color.setHex(w.sunColor);
   sunLight.intensity = w.sunInt;
 
@@ -1014,7 +1037,7 @@ async function buildWorld() {
   const aiConfigs = DRIVERS.filter((d) => !d.isPlayer);
   const playerUrl = isLowGfx ? '/models/rb22_low.glb' : '/models/rb22.glb';
 
-  const playerRig = await createF1CarRig(playerCfg, playerUrl, isLowGfx, wDef.isWet);
+  const playerRig = await createF1CarRig(playerCfg, playerUrl, isLowGfx, mode === 'garage' ? false : wDef.isWet);
   const pSlot = track.gridSlots[playerCfg.gridSlot];
   const pState = createCarState(playerCfg, pSlot);
   resetCarToGrid(pState, pSlot, track);
@@ -1038,6 +1061,7 @@ async function buildWorld() {
   }
   aiFleet.syncFleet(aiStates, isSunsetInit);
   scene.add(aiFleet.group);
+  syncGarageShowroom();
 
   // Precompile shaders & upload textures before countdown so frame 1 never stalls on mobile!
   try {
@@ -1272,15 +1296,17 @@ function hideAllOverlays() {
     pauseOverlay, rewardModal, podiumOverlay, finishOverlay,
     confirmModal, creditsOverlay,
   ].forEach((el) => { if (el) el.classList.add('hidden'); });
+  if (mode !== 'garage') syncGarageShowroom();
 }
 
 function openGarage() {
   hideAllOverlays();
   mode = 'garage';
-  garageOrbitAngle = 0.78;
+  garageOrbitAngle = 0.72;
   renderLiveryChips();
   if (garageOverlay) garageOverlay.classList.remove('hidden');
-  if (playerEntry) playerEntry.rig.syncVisuals(playerEntry.state, 'chase', false, selectedWeatherId === 'sunset');
+  if (playerEntry) playerEntry.rig.syncVisuals(playerEntry.state, 'chase', false, false);
+  syncGarageShowroom();
 }
 
 function renderCareer() {
@@ -1832,11 +1858,11 @@ function updateCamera(dt) {
     return;
   }
   if (mode === 'garage') {
-    if (!garageDragging) garageOrbitAngle += dt * 0.20;
-    setCamFov(38);
-    // Centered showroom view shifted slightly upward so the bottom livery dock never hides the tyres!
-    camera.position.set(p.x + Math.sin(garageOrbitAngle) * 4.85, p.y + 1.38, p.z + Math.cos(garageOrbitAngle) * 4.85);
-    camera.lookAt(p.x, p.y + 0.22, p.z + 0.12);
+    if (!garageDragging) garageOrbitAngle += dt * 0.16;
+    setCamFov(40);
+    // Wide studio 3/4 hero view: ENTIRE car (front wing to rear wing) framed above bottom 6x2 livery dock!
+    camera.position.set(p.x + Math.sin(garageOrbitAngle) * 7.4, p.y + 1.72, p.z + Math.cos(garageOrbitAngle) * 7.4);
+    camera.lookAt(p.x, p.y + 0.12, p.z + 0.06);
     camInit = false;
     return;
   }
@@ -1850,6 +1876,9 @@ function updateCamera(dt) {
   const shakeY = (p.suspBounce || 0) * 0.52 + Math.cos(tSec * 71) * vibAmp + (kerbAmp > 0 ? Math.cos(tSec * 46) * kerbAmp : 0);
   const rPitch = p.roadPitch || 0;
   const sinP = Math.sin(rPitch);
+
+  // Subtle zero-cost cockpit visibility boost so trackside walls, kerbs & wheel stay bright!
+  hemiLight.intensity = baseWeatherHemiInt + (cameraMode === 'cockpit' ? 0.48 : 0);
 
   if (cameraMode === 'cockpit') {
     setCamFov(78 + Math.min(9, Math.max(0, p.speed * 0.095)));
@@ -2031,7 +2060,12 @@ function tick(now) {
   requestAnimationFrame(tick);
   const wallDt = Math.max(0.001, (now - lastFrameTime) / 1000);
   lastFrameTime = now;
-  const rawDt = Math.min(0.20, wallDt); // never slow-motion on low FPS, zero spiral of death!
+  const rawDt = Math.min(0.50, wallDt); // true 1.0x real-time speed down to 2 FPS (only guards tab switches!)
+
+  // Keep showroom strictly synced with garage mode across every transition
+  if (garageShowroom.group.visible !== (mode === 'garage')) {
+    syncGarageShowroom();
+  }
 
   fpsAccum += Math.min(0.5, wallDt); fpsFrames++;
   if (fpsAccum >= 0.4) {
@@ -2066,8 +2100,8 @@ function tick(now) {
     const wGrip = wDef.gripMult;
     const isSunset = wDef.id === 'sunset';
     const pInputNow = autoPilotTest ? null : readPlayerInput();
-    // Bounded adaptive fixed-timestep: runs exact 1.0x real-time speed down to 5 FPS with zero spiral of death!
-    const subCount = Math.min(4, Math.max(1, Math.ceil(rawDt / 0.025)));
+    // True real-time fixed-timestep: advances exact elapsed wall time in clean capped substeps!
+    const subCount = Math.min(6, Math.max(1, Math.ceil(rawDt / 0.025)));
     const stepDt = rawDt / subCount;
     for (let step = 0; step < subCount; step++) {
       if (raceActive) {

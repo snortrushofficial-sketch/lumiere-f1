@@ -434,23 +434,23 @@ function getTyreSidewallTexture(compoundHex = '#e62b2d', compoundLabel = 'SOFT')
   ctx.beginPath(); ctx.arc(128, 128, 118, 0, Math.PI * 2); ctx.stroke();
   ctx.beginPath(); ctx.arc(128, 128, 86, 0, Math.PI * 2); ctx.stroke();
 
-  // Crisp compound colour ring (Soft Red / Wet Blue)
+  // Crisp compound colour ring (classic Soft Red / Wet Blue — clean & thin!)
   ctx.strokeStyle = compoundHex;
-  ctx.lineWidth = 10;
-  ctx.beginPath(); ctx.arc(128, 128, 104, 0, Math.PI * 2); ctx.stroke();
+  ctx.lineWidth = 7;
+  ctx.beginPath(); ctx.arc(128, 128, 105, 0, Math.PI * 2); ctx.stroke();
 
-  // Subtle sidewall branding arcs
+  // Subtle unbranded motorsport sidewall arcs (ZERO P ZERO / PIRELLI branding!)
   ctx.save();
   ctx.translate(128, 128);
   ctx.fillStyle = compoundHex;
-  ctx.font = '800 18px sans-serif';
+  ctx.font = '800 16px sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  const labels = ['L-ZERO', compoundLabel, 'LUMIERE', compoundLabel];
+  const labels = ['LUMIERE', compoundLabel, 'LUMIERE', compoundLabel];
   for (let i = 0; i < 4; i++) {
     ctx.save();
     ctx.rotate((i * Math.PI) / 2);
-    ctx.fillText(labels[i], 0, -104);
+    ctx.fillText(labels[i], 0, -105);
     ctx.restore();
   }
   ctx.restore();
@@ -526,9 +526,18 @@ export async function createF1CarRig(driverCfg, url, isLowGfx = false, isWet = f
     })(),
   };
 
+  const cleanSidewallTex = new THREE.TextureLoader().load('/textures/tyre_sidewall_clean.png');
+  cleanSidewallTex.colorSpace = THREE.SRGBColorSpace;
+  cleanSidewallTex.flipY = false;
+
   const cleanSwDecalsTex = new THREE.TextureLoader().load('/textures/sw_decals_clean.png');
   cleanSwDecalsTex.colorSpace = THREE.SRGBColorSpace;
   cleanSwDecalsTex.flipY = false;
+
+  const secondaryHex = driverCfg.secondary ?? 0xf1f5f9;
+  const secondaryMat = isLowGfx
+    ? new THREE.MeshLambertMaterial({ color: secondaryHex })
+    : new THREE.MeshPhysicalMaterial({ color: secondaryHex, roughness: 0.24, metalness: 0.28, clearcoat: 0.82, clearcoatRoughness: 0.12 });
 
   function customizeMaterial(orig) {
     if (matCache.has(orig.uuid)) return matCache.get(orig.uuid);
@@ -551,11 +560,11 @@ export async function createF1CarRig(driverCfg, url, isLowGfx = false, isWet = f
         : new THREE.MeshStandardMaterial({ color: 0x1b202a, roughness: 0.85, metalness: 0.05 });
     } else if (/^sidewall/.test(name)) {
       if (isLowGfx) {
-        m = new THREE.MeshLambertMaterial({ color: orig.color, map: orig.map });
+        m = new THREE.MeshLambertMaterial({ color: 0xffffff, map: cleanSidewallTex });
       } else {
         m = new THREE.MeshStandardMaterial({
           color: 0xffffff,
-          map: orig.map,
+          map: cleanSidewallTex,
           normalMap: tyreNorTex,
           normalScale: new THREE.Vector2(0.55, 0.55),
           roughness: 0.78,
@@ -598,11 +607,35 @@ export async function createF1CarRig(driverCfg, url, isLowGfx = false, isWet = f
     }
   }
 
-  // Signature LUMIERE crimson red racing lines
+  // Signature multi-tone F1 livery graphics (paint + accent + secondary stripes & team decals!)
   const accentMat = sharedLambert.accent;
-  const finStripe = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.22, 1.32), accentMat);
+  const finStripe = new THREE.Mesh(new THREE.BoxGeometry(0.062, 0.22, 1.32), accentMat);
   finStripe.position.set(0, 0.87, -0.78);
   bodyTilt.add(finStripe);
+  // Crisp secondary fin top trim + original LUMIERE wordmark side decal on shark fin!
+  const finCap = new THREE.Mesh(new THREE.BoxGeometry(0.068, 0.045, 1.24), secondaryMat);
+  finCap.position.set(0, 0.965, -0.80);
+  bodyTilt.add(finCap);
+  const livBadgeTex = (() => {
+    const bc = document.createElement('canvas'); bc.width = 256; bc.height = 64;
+    const bctx = bc.getContext('2d');
+    bctx.fillStyle = `#${(driverCfg.accent ?? 0xe62b2d).toString(16).padStart(6, '0')}`;
+    bctx.fillRect(0, 0, 256, 64);
+    bctx.fillStyle = `#${secondaryHex.toString(16).padStart(6, '0')}`;
+    bctx.fillRect(0, 50, 256, 14);
+    bctx.fillStyle = '#ffffff';
+    bctx.font = 'italic 900 32px sans-serif';
+    bctx.textAlign = 'center'; bctx.textBaseline = 'middle';
+    bctx.fillText(`LUMIERE  #${driverCfg.number}`, 128, 28);
+    const bt = new THREE.CanvasTexture(bc); bt.colorSpace = THREE.SRGBColorSpace; return bt;
+  })();
+  const finDecalMat = new THREE.MeshBasicMaterial({ map: livBadgeTex });
+  for (const side of [-1, 1]) {
+    const fd = new THREE.Mesh(new THREE.PlaneGeometry(0.92, 0.20), finDecalMat);
+    fd.position.set(side * 0.036, 0.87, -0.84);
+    fd.rotation.y = side > 0 ? Math.PI / 2 : -Math.PI / 2;
+    bodyTilt.add(fd);
+  }
 
   const nosePoints = [
     new THREE.Vector3(0, 0.742, 1.05),
@@ -615,7 +648,7 @@ export async function createF1CarRig(driverCfg, url, isLowGfx = false, isWet = f
   ];
   const noseCurve = new THREE.CatmullRomCurve3(nosePoints);
   const ribVerts = [], ribIdx = [];
-  const segs = 16, hw = 0.022;
+  const segs = 16, hw = 0.026;
   for (let i = 0; i <= segs; i++) {
     const p = noseCurve.getPoint(i / segs);
     ribVerts.push(-hw, p.y, p.z, hw, p.y, p.z);
@@ -626,15 +659,43 @@ export async function createF1CarRig(driverCfg, url, isLowGfx = false, isWet = f
   ribGeo.setIndex(ribIdx);
   ribGeo.computeVertexNormals();
   bodyTilt.add(new THREE.Mesh(ribGeo, new THREE.MeshLambertMaterial({ color: driverCfg.accent, side: THREE.DoubleSide })));
+  // Twin secondary racing pinstripes flanking nose centerline!
+  for (const ox of [-0.072, 0.072]) {
+    const sVerts = [], sIdx = [];
+    for (let i = 0; i <= segs; i++) {
+      const p = noseCurve.getPoint(i / segs);
+      sVerts.push(ox - 0.011, p.y - 0.008, p.z, ox + 0.011, p.y - 0.008, p.z);
+      if (i < segs) { const b = i * 2; sIdx.push(b, b + 1, b + 2, b + 1, b + 3, b + 2); }
+    }
+    const sGeo = new THREE.BufferGeometry();
+    sGeo.setAttribute('position', new THREE.Float32BufferAttribute(sVerts, 3));
+    sGeo.setIndex(sIdx);
+    sGeo.computeVertexNormals();
+    bodyTilt.add(new THREE.Mesh(sGeo, new THREE.MeshBasicMaterial({ color: secondaryHex, side: THREE.DoubleSide })));
+  }
 
+  // Sculpted two-tone sidepod accent slashes + rear wing endplate dual-tone panels
   for (const sx of [-0.66, 0.66]) {
-    const sideRail = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.032, 1.38), accentMat);
+    const sideRail = new THREE.Mesh(new THREE.BoxGeometry(0.032, 0.056, 1.42), accentMat);
     sideRail.position.set(sx, 0.48, -0.05);
+    sideRail.rotation.x = 0.07;
     bodyTilt.add(sideRail);
-    // Crisp white lower trim pinstripe for unmistakable silhouette against dark wet asphalt!
-    const trimLine = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.014, 1.44), new THREE.MeshBasicMaterial({ color: 0xf1f5f9 }));
-    trimLine.position.set(sx * 1.02, 0.25, -0.08);
+    const sideBlade = new THREE.Mesh(new THREE.BoxGeometry(0.034, 0.042, 0.96), secondaryMat);
+    sideBlade.position.set(sx * 1.01, 0.415, 0.04);
+    sideBlade.rotation.x = 0.14;
+    bodyTilt.add(sideBlade);
+    // Crisp lower edge pinstripe for unmistakable silhouette on asphalt & studio floor!
+    const trimLine = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.018, 1.48), accentMat);
+    trimLine.position.set(sx * 1.03, 0.25, -0.08);
     bodyTilt.add(trimLine);
+  }
+  for (const sx of [-0.495, 0.495]) {
+    const rwEp = new THREE.Mesh(new THREE.BoxGeometry(0.024, 0.36, 0.34), secondaryMat);
+    rwEp.position.set(sx, 0.72, -2.06);
+    bodyTilt.add(rwEp);
+    const rwStripe = new THREE.Mesh(new THREE.BoxGeometry(0.030, 0.09, 0.36), accentMat);
+    rwStripe.position.set(sx, 0.85, -2.06);
+    bodyTilt.add(rwStripe);
   }
 
   // Visible sculpted front carbon wishbone suspension arms (great in cockpit & close-up!)
@@ -809,7 +870,7 @@ export async function createF1CarRig(driverCfg, url, isLowGfx = false, isWet = f
     }
     // Outer compound sidewall ring decals
     const isLeft = q % 2 === 0;
-    const halfTyre = q < 2 ? 0.165 : 0.21;
+    const halfTyre = q < 2 ? 0.178 : 0.222;
     const swOuter = new THREE.Mesh(swDiscGeo, swRingMat);
     swOuter.position.x = isLeft ? halfTyre : -halfTyre;
     rp.add(swOuter);

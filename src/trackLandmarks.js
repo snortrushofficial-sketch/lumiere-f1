@@ -284,51 +284,67 @@ export function buildTrackLandmark({ trackGroup, trackDef, samples, numSamples, 
     return;
   }
 
-  // 6. MONACO — Real Mediterranean Sea hugging DEM coastline + luxury yachts in Port Hercule basin!
+  // 6. MONACO — Real Mediterranean Sea hugging DEM coastline + luxury yachts + Monte Carlo Casino dome!
   if (id === 'monaco') {
     const sea = new THREE.Mesh(
-      new THREE.PlaneGeometry(3400, 3200),
+      new THREE.PlaneGeometry(2800, 2600),
       new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.14, metalness: 0.36, envMapIntensity: 1.45 })
     );
     sea.rotation.x = -Math.PI / 2;
-    sea.position.set(-1000, -1.4, 50);
+    sea.position.set(-760, -1.4, 30);
     trackGroup.add(sea);
 
-    // Luxury superyachts moored cleanly in real Port Hercule water basin (x=-220..-620, z=-220..+160)
+    // Luxury superyachts moored cleanly in real Port Hercule water basin (rescaled for 3.35 km!)
     const yachtSpots = [
-      [-190, -110, 0.12], [-235, -75, 0.08], [-210, -25, 0.15],
-      [-260, 20, -0.05], [-215, 70, 0.2], [-305, -150, 0.1],
-      [-340, -60, -0.12], [-355, 35, 0.05], [-430, -120, 0.22],
-      [-465, -20, 0.04], [-515, 80, -0.08], [-560, -180, 0.18],
+      [-145, -82, 0.12], [-180, -55, 0.08], [-158, -18, 0.15],
+      [-196, 16, -0.05], [-164, 52, 0.2], [-228, -108, 0.1],
+      [-255, -45, -0.12], [-268, 28, 0.05], [-318, -88, 0.22],
+      [-345, -14, 0.04], [-380, 58, -0.08], [-415, -125, 0.18],
     ];
-    const yHull = new THREE.InstancedMesh(new THREE.BoxGeometry(7.8, 3.8, 25), whiteMat, yachtSpots.length);
-    const yDeck = new THREE.InstancedMesh(new THREE.BoxGeometry(5.2, 2.9, 13), new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.35, metalness: 0.1 }), yachtSpots.length);
+    const yHull = new THREE.InstancedMesh(new THREE.BoxGeometry(6.8, 3.4, 21), whiteMat, yachtSpots.length);
+    const yDeck = new THREE.InstancedMesh(new THREE.BoxGeometry(4.6, 2.6, 11), new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.35, metalness: 0.1 }), yachtSpots.length);
     const dm = new THREE.Object3D();
     let yp = 0;
     for (let i = 0; i < yachtSpots.length; i++) {
       const [yx, yz, ry] = yachtSpots[i];
-      if (distanceToCenterline(yx, yz) < 42) continue;
+      if (distanceToCenterline(yx, yz) < 28) continue;
       if (sampleRenderedTerrainY(yx, yz) > 0.2) continue;
       dm.position.set(yx, -0.25, yz); dm.rotation.set(0, ry, 0); dm.scale.set(1, 1, 1); dm.updateMatrix();
       yHull.setMatrixAt(yp, dm.matrix);
-      dm.position.y = 2.65; dm.updateMatrix();
+      dm.position.y = 2.4; dm.updateMatrix();
       yDeck.setMatrixAt(yp++, dm.matrix);
     }
     yHull.count = yp; yDeck.count = yp;
     yHull.instanceMatrix.needsUpdate = true; yDeck.instanceMatrix.needsUpdate = true;
 
+    // Classic Belle Epoque Monte Carlo Casino with twin copper-green domes beside Casino Square!
+    const casSample = samples[Math.round(numSamples * 0.27) % numSamples];
+    const casBase = new THREE.Vector3().copy(casSample.pos).addScaledVector(casSample.left, -36);
+    const casY = Math.max(casSample.pos.y, sampleRenderedTerrainY(casBase.x, casBase.z));
+    const casino = new THREE.Group();
+    const creamMat = new THREE.MeshStandardMaterial({ color: 0xf4e8d1, roughness: 0.72, metalness: 0.05 });
+    const copperMat = new THREE.MeshStandardMaterial({ color: 0x4f8a7c, roughness: 0.38, metalness: 0.45 });
+    const cBody = new THREE.Mesh(new THREE.BoxGeometry(34, 16, 18), creamMat); cBody.position.y = 6;
+    const cDome1 = new THREE.Mesh(new THREE.SphereGeometry(5.5, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.55), copperMat);
+    cDome1.position.set(-9, 14, 0);
+    const cDome2 = cDome1.clone(); cDome2.position.x = 9;
+    const cSpire = new THREE.Mesh(new THREE.ConeGeometry(2.6, 8, 8), copperMat); cSpire.position.set(0, 17, 0);
+    casino.add(cBody, cDome1, cDome2, cSpire);
+    casino.position.set(casBase.x, casY - 4, casBase.z);
+    casino.lookAt(casSample.pos.x, casY, casSample.pos.z);
+
     // Classic red-and-white Port Hercule breakwater lighthouse!
-    const lhSpot = safeSpot(-165, -135, 44);
+    const lhSpot = safeSpot(-128, -98, 30);
     const lh = new THREE.Group();
-    const lhBase = new THREE.Mesh(new THREE.CylinderGeometry(2.6, 3.6, 14, 10), whiteMat);
-    lhBase.position.y = 7;
-    const lhTop = new THREE.Mesh(new THREE.CylinderGeometry(2.4, 2.6, 3.6, 10), new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.45 }));
-    lhTop.position.y = 15.8;
-    const lhLamp = new THREE.Mesh(new THREE.SphereGeometry(1.5, 8, 6), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
-    lhLamp.position.y = 18.2;
+    const lhBase = new THREE.Mesh(new THREE.CylinderGeometry(2.3, 3.2, 13, 10), whiteMat);
+    lhBase.position.y = 6.5;
+    const lhTop = new THREE.Mesh(new THREE.CylinderGeometry(2.1, 2.3, 3.4, 10), new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.45 }));
+    lhTop.position.y = 14.5;
+    const lhLamp = new THREE.Mesh(new THREE.SphereGeometry(1.4, 8, 6), new THREE.MeshBasicMaterial({ color: 0xfef08a }));
+    lhLamp.position.y = 16.8;
     lh.add(lhBase, lhTop, lhLamp);
     lh.position.set(lhSpot.x, -0.5, lhSpot.z);
-    trackGroup.add(yHull, yDeck, lh);
+    trackGroup.add(yHull, yDeck, lh, casino);
     return;
   }
 
@@ -377,7 +393,7 @@ export function buildTrackLandmark({ trackGroup, trackDef, samples, numSamples, 
     return;
   }
 
-  // 10. SILVERSTONE — Iconic angled futuristic Silverstone Wing canopy + silver/blue aero pit roof!
+  // 10. SILVERSTONE — Iconic angled futuristic Silverstone Wing canopy + curved airfield hangar!
   if (id === 'silverstone') {
     const wing = new THREE.Mesh(
       new THREE.BoxGeometry(26, 2.2, 112),
@@ -386,7 +402,14 @@ export function buildTrackLandmark({ trackGroup, trackDef, samples, numSamples, 
     wing.position.set(-28, 12.2, -32); wing.rotation.z = -0.14;
     const wingFin = new THREE.Mesh(new THREE.BoxGeometry(28, 0.7, 114), new THREE.MeshBasicMaterial({ color: 0x0f2338 }));
     wingFin.position.set(-28, 13.6, -32); wingFin.rotation.z = -0.14;
-    trackGroup.add(wing, wingFin);
+    const hSpot = safeSpot(64, 150, 52);
+    const hangar = new THREE.Mesh(
+      new THREE.CylinderGeometry(18, 18, 52, 14, 1, false, 0, Math.PI),
+      new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.48, metalness: 0.55 })
+    );
+    hangar.rotation.z = Math.PI / 2; hangar.rotation.y = Math.PI * 0.48;
+    hangar.position.set(hSpot.x, 0, hSpot.z);
+    trackGroup.add(wing, wingFin, hangar);
     return;
   }
 

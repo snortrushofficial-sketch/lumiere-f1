@@ -584,23 +584,62 @@ export function buildBiomeAndProps({
     distanceToCenterline, sampleRenderedTerrainY,
   });
 
-  // --- 10. Continuous Seamless Monaco Louis II Tunnel (1-draw-call ribbon tube + overhead warm LED strips!) ---
+  // --- 10. Continuous Textured & Warmly Lit Monaco Louis II Tunnel (1-draw-call tube + flush ceiling lights!) ---
   if (isMonaco) {
     const tStart = Math.round(numSamples * (trackDef.isOsmReal ? 0.46 : 0.44));
     const tLen = Math.round(numSamples * (trackDef.isOsmReal ? 0.09 : 0.10));
-    const archSegs = 12;
+    const archSegs = 14;
     const halfW = barrierOffset + 1.4; // sits cleanly outside track barriers (zero clipping!)
-    const wallH = 9.4;
-    const tPos = [], tNor = [], tIdx = [];
+    const wallH = 9.6;
+
+    // Procedural Monaco Louis II concrete panel + safety stripe + ventilation louver texture
+    const tc = document.createElement('canvas');
+    tc.width = 512; tc.height = 512;
+    const tctx = tc.getContext('2d');
+    tctx.fillStyle = '#68707c';
+    tctx.fillRect(0, 0, 512, 512);
+    // Subtle concrete vertical panel joints & grime gradient
+    for (let x = 0; x < 512; x += 64) {
+      tctx.fillStyle = x % 128 === 0 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.06)';
+      tctx.fillRect(x, 0, 62, 512);
+      tctx.fillStyle = 'rgba(20,24,30,0.35)';
+      tctx.fillRect(x + 62, 0, 2, 512);
+    }
+    // Lower light-tiled reflective sidewall bands (both sides: v near 0 and v near 1)
+    for (const bandY of [380, 0]) {
+      const hBand = bandY === 0 ? 128 : 132;
+      tctx.fillStyle = '#9aa3af';
+      tctx.fillRect(0, bandY, 512, hBand);
+      tctx.fillStyle = '#d97706'; // classic tunnel amber safety reflector strip
+      tctx.fillRect(0, bandY === 0 ? 104 : 396, 512, 16);
+      tctx.fillStyle = '#e5e7eb';
+      for (let x = 16; x < 512; x += 64) {
+        tctx.fillRect(x, bandY === 0 ? 108 : 400, 24, 8);
+      }
+    }
+    // Upper acoustic concrete ribs & recessed ceiling glow band (around v = 0.5!)
+    tctx.fillStyle = '#4f5763';
+    tctx.fillRect(0, 175, 512, 162);
+    for (let x = 0; x < 512; x += 32) {
+      tctx.fillStyle = 'rgba(0,0,0,0.16)';
+      tctx.fillRect(x, 185, 6, 142);
+    }
+    const wallTex = new THREE.CanvasTexture(tc);
+    wallTex.colorSpace = THREE.SRGBColorSpace;
+    wallTex.wrapS = wallTex.wrapT = THREE.RepeatWrapping;
+
+    const tPos = [], tNor = [], tUv = [], tIdx = [];
     for (let k = 0; k <= tLen; k++) {
       const s = samples[(tStart + k) % numSamples];
+      const u = (k * ds) / 22.0;
       for (let a = 0; a <= archSegs; a++) {
-        const ang = (a / archSegs) * Math.PI; // 0 = left wall base, PI/2 = crown, PI = right wall base
+        const frac = a / archSegs;
+        const ang = frac * Math.PI; // 0 = left wall base, PI/2 = crown, PI = right wall base
         const lx = Math.cos(ang) * halfW;
         const ly = Math.sin(ang) * wallH - 0.5;
         tPos.push(s.pos.x + s.left.x * lx, s.pos.y + ly, s.pos.z + s.left.z * lx);
-        // Normal points inward so lighting hits inside concrete walls smoothly
         tNor.push(-s.left.x * Math.cos(ang), -Math.sin(ang), -s.left.z * Math.cos(ang));
+        tUv.push(u, frac);
       }
       if (k < tLen) {
         const r0 = k * (archSegs + 1);
@@ -614,27 +653,44 @@ export function buildBiomeAndProps({
     const tubeGeo = new THREE.BufferGeometry();
     tubeGeo.setAttribute('position', new THREE.Float32BufferAttribute(tPos, 3));
     tubeGeo.setAttribute('normal', new THREE.Float32BufferAttribute(tNor, 3));
+    tubeGeo.setAttribute('uv', new THREE.Float32BufferAttribute(tUv, 2));
     tubeGeo.setIndex(tIdx);
+    // Balanced warm sodium-lit emissive bounce keeps tunnel bright & richly textured (not washed out or pitch-black!)
     const tubeMat = isLowGfx
-      ? new THREE.MeshLambertMaterial({ color: 0x303846, side: THREE.DoubleSide })
-      : new THREE.MeshStandardMaterial({ color: 0x303846, roughness: 0.85, metalness: 0.08, side: THREE.DoubleSide });
+      ? new THREE.MeshBasicMaterial({ map: wallTex, color: 0x9aa4b4, side: THREE.DoubleSide })
+      : new THREE.MeshStandardMaterial({
+          map: wallTex,
+          emissiveMap: wallTex,
+          emissive: new THREE.Color(0x98a4b5),
+          emissiveIntensity: 0.42,
+          roughness: 0.80,
+          metalness: 0.12,
+          side: THREE.DoubleSide,
+        });
     const tubeMesh = new THREE.Mesh(tubeGeo, tubeMat);
     tubeMesh.name = 'monaco_louis_ii_tunnel';
     trackGroup.add(tubeMesh);
 
-    // Warm overhead sodium-white ceiling LED strips along entire tunnel
-    const ledMat = new THREE.MeshBasicMaterial({ color: 0xfff3c4, fog: false });
-    const ledLen = Math.max(4.5, ds * 1.45);
-    const ledGeo = new THREE.BoxGeometry(1.15, 0.22, ledLen);
-    const ledCount = Math.ceil(tLen / 2);
+    // Flush recessed dual ceiling light fixtures (hugs the roof crown tightly — zero floating strip!)
+    const ledMat = new THREE.MeshBasicMaterial({ color: 0xfff8e1, fog: false });
+    const ledLen = Math.max(4.0, ds * 1.15);
+    const ledGeo = new THREE.BoxGeometry(0.95, 0.08, ledLen);
+    const ledCount = Math.ceil(tLen / 2) * 2;
     const ledInst = new THREE.InstancedMesh(ledGeo, ledMat, ledCount);
     let lIdx = 0;
     for (let k = 1; k < tLen; k += 2) {
       const s = samples[(tStart + k) % numSamples];
       const yaw = Math.atan2(s.flatTan.x, s.flatTan.z);
-      dummy.position.set(s.pos.x, s.pos.y + wallH - 0.85, s.pos.z);
-      dummy.rotation.set(0, yaw, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix();
-      ledInst.setMatrixAt(lIdx++, dummy.matrix);
+      for (const side of [-1, 1]) {
+        const ang = Math.PI * 0.5 + side * 0.34;
+        const lx = Math.cos(ang) * halfW;
+        const ly = Math.sin(ang) * wallH - 0.54;
+        dummy.position.set(s.pos.x + s.left.x * lx, s.pos.y + ly, s.pos.z + s.left.z * lx);
+        dummy.rotation.set(0, yaw, side * 0.28);
+        dummy.scale.set(1, 1, 1);
+        dummy.updateMatrix();
+        ledInst.setMatrixAt(lIdx++, dummy.matrix);
+      }
     }
     ledInst.count = lIdx;
     ledInst.instanceMatrix.needsUpdate = true;

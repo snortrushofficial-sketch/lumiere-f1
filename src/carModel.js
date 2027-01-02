@@ -526,6 +526,10 @@ export async function createF1CarRig(driverCfg, url, isLowGfx = false, isWet = f
     })(),
   };
 
+  const cleanSwDecalsTex = new THREE.TextureLoader().load('/textures/sw_decals_clean.png');
+  cleanSwDecalsTex.colorSpace = THREE.SRGBColorSpace;
+  cleanSwDecalsTex.flipY = false;
+
   function customizeMaterial(orig) {
     if (matCache.has(orig.uuid)) return matCache.get(orig.uuid);
     const name = orig.name || '';
@@ -535,7 +539,17 @@ export async function createF1CarRig(driverCfg, url, isLowGfx = false, isWet = f
     else if (/^redbull_carbon1|^redbull_carbon2|^redbull_carbon3/.test(name)) m = sharedLambert.carbon;
     else if (/^redbull_detail/.test(name)) m = sharedLambert.detail;
     else if (/^redbull_wheel_hub/.test(name)) m = sharedLambert.hub;
-    else if (/^sidewall/.test(name)) {
+    else if (/^sw_decals/.test(name)) {
+      m = new THREE.MeshBasicMaterial({ map: cleanSwDecalsTex, transparent: true, alphaTest: 0.18, depthWrite: false });
+    } else if (/^redbull_steeringwheel/.test(name)) {
+      m = isLowGfx
+        ? new THREE.MeshLambertMaterial({ color: 0x3a4352, emissive: 0x161c26 })
+        : new THREE.MeshStandardMaterial({ color: 0x2f3745, emissive: 0x141923, roughness: 0.52, metalness: 0.25, envMapIntensity: 0.9 });
+    } else if (/^gp21_cinture/.test(name)) {
+      m = isLowGfx
+        ? new THREE.MeshLambertMaterial({ color: 0x1b202a })
+        : new THREE.MeshStandardMaterial({ color: 0x1b202a, roughness: 0.85, metalness: 0.05 });
+    } else if (/^sidewall/.test(name)) {
       if (isLowGfx) {
         m = new THREE.MeshLambertMaterial({ color: orig.color, map: orig.map });
       } else {
@@ -569,16 +583,18 @@ export async function createF1CarRig(driverCfg, url, isLowGfx = false, isWet = f
     bodyTilt.add(mesh);
   }
 
-  // SEPARATED MATTE DARK CARBON HALO (merged into 1 mesh, ZERO silver/chrome glare!)
+  // SEPARATED MATTE DARK CARBON HALO (merged into 1 mesh; lifted slightly so clearly carbon, never chunky black blob!)
   const haloMatteBlack = isLowGfx
-    ? new THREE.MeshLambertMaterial({ color: 0x161a22 })
-    : new THREE.MeshStandardMaterial({ color: 0x14181f, roughness: 0.58, metalness: 0.28, envMapIntensity: 0.72 });
+    ? new THREE.MeshLambertMaterial({ color: 0x28303d, emissive: 0x0d121a })
+    : new THREE.MeshStandardMaterial({ color: 0x262d38, emissive: 0x0d1118, roughness: 0.48, metalness: 0.32, envMapIntensity: 0.92 });
+  const extHaloMeshes = [];
   if (template.haloGeoms.length > 0) {
     const haloParts = template.haloGeoms.map((g) => ({ geom: g, mat: haloMatteBlack }));
     for (const mp of mergeSameMatMeshes(haloParts, () => haloMatteBlack)) {
       const hMesh = new THREE.Mesh(mp.geom, haloMatteBlack);
       hMesh.name = 'halo_matte_black';
       bodyTilt.add(hMesh);
+      extHaloMeshes.push(hMesh);
     }
   }
 
@@ -708,18 +724,32 @@ export async function createF1CarRig(driverCfg, url, isLowGfx = false, isWet = f
   const haloPillar = new THREE.Group();
   haloPillar.name = 'halo_centre_pillar';
   const pillarCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0.0, 0.892, 0.655),
-    new THREE.Vector3(0.0, 0.795, 0.745),
-    new THREE.Vector3(0.0, 0.695, 0.845),
+    new THREE.Vector3(0.0, 0.905, 0.655),
+    new THREE.Vector3(0.0, 0.805, 0.750),
+    new THREE.Vector3(0.0, 0.700, 0.845),
   ]);
-  haloPillar.add(new THREE.Mesh(new THREE.TubeGeometry(pillarCurve, 8, 0.0078, 5, false), haloMatteBlack));
+  haloPillar.add(new THREE.Mesh(new THREE.TubeGeometry(pillarCurve, 8, 0.0055, 5, false), haloMatteBlack));
   const seamCurve = new THREE.CatmullRomCurve3([
-    new THREE.Vector3(0.0, 0.888, 0.648),
-    new THREE.Vector3(0.0, 0.792, 0.738),
-    new THREE.Vector3(0.0, 0.695, 0.838),
+    new THREE.Vector3(0.0, 0.902, 0.648),
+    new THREE.Vector3(0.0, 0.802, 0.742),
+    new THREE.Vector3(0.0, 0.700, 0.838),
   ]);
-  haloPillar.add(new THREE.Mesh(new THREE.TubeGeometry(seamCurve, 8, 0.002, 4, false), accentMat));
-  bodyTilt.add(haloPillar);
+  haloPillar.add(new THREE.Mesh(new THREE.TubeGeometry(seamCurve, 8, 0.0018, 4, false), accentMat));
+  // Sleek ultra-thin top hoop shown only in cockpit view so halo never blocks road or horizon!
+  const cockpitHaloArch = new THREE.Group();
+  cockpitHaloArch.name = 'cockpit_halo_slim';
+  const archCurve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(-0.34, 0.915, 0.14),
+    new THREE.Vector3(-0.31, 0.922, 0.42),
+    new THREE.Vector3(-0.18, 0.922, 0.62),
+    new THREE.Vector3(0.0, 0.920, 0.67),
+    new THREE.Vector3(0.18, 0.922, 0.62),
+    new THREE.Vector3(0.31, 0.922, 0.42),
+    new THREE.Vector3(0.34, 0.915, 0.14),
+  ]);
+  cockpitHaloArch.add(new THREE.Mesh(new THREE.TubeGeometry(archCurve, 20, 0.0155, 6, false), haloMatteBlack));
+  cockpitHaloArch.visible = false;
+  bodyTilt.add(haloPillar, cockpitHaloArch);
 
   // Detailed Driver helmet with visor strip & spoiler (hidden in Cockpit view)
   const helmetGroup = new THREE.Group();
@@ -890,6 +920,10 @@ export async function createF1CarRig(driverCfg, url, isLowGfx = false, isWet = f
       const inCockpit = cameraMode === 'cockpit';
       helmetGroup.visible = !inCockpit;
       haloPillar.visible = inCockpit || cameraMode === 'tcam';
+      cockpitHaloArch.visible = inCockpit;
+      for (let i = 0; i < extHaloMeshes.length; i++) {
+        extHaloMeshes[i].visible = !inCockpit;
+      }
     }
   }
 

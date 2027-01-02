@@ -983,18 +983,33 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
   const gridInst = new THREE.InstancedMesh(gridBarGeo, gridMat, GRID_COUNT);
   const gridSidesInst = new THREE.InstancedMesh(gridSideGeo, gridMat, GRID_COUNT * 2);
   const gDummy = new THREE.Object3D();
+  const sUp = new THREE.Vector3(0, 1, 0);
   for (let i = 0; i < GRID_COUNT; i++) {
-    const gx = i % 2 === 0 ? -3.3 : 3.3;
-    const gz = -10 - i * 6.4; // P1 at z=-10 .. P16 at z=-106 (fits straight on all 24 circuits!)
-    gridSlots.push({ x: gx, z: gz, yaw: 0 });
-    gDummy.position.set(gx, 0.028, gz + 2.8);
+    // Place every car strictly along the track centerline spline behind start/finish (P1=-10m .. P16=-106m)
+    const distBack = 10 + i * 6.4;
+    const slotS = totalLength - distBack;
+    const tSlot = ((slotS / totalLength) % 1 + 1) % 1;
+    const sPos = curve.getPointAt(tSlot);
+    const sTan = curve.getTangentAt(tSlot);
+    sTan.y = 0; sTan.normalize();
+    const sLeft = new THREE.Vector3().crossVectors(sUp, sTan).normalize();
+    const latOff = i % 2 === 0 ? 3.2 : -3.2; // strictly +/-3.2m inside 11.4m-half-width asphalt
+    const gx = sPos.x + sLeft.x * latOff;
+    const gz = sPos.z + sLeft.z * latOff;
+    const yaw = Math.atan2(sTan.x, sTan.z);
+    gridSlots.push({ x: gx, z: gz, yaw, s: slotS, slotIndex: i });
+    const boxY = sPos.y + 0.028;
+    // Front stop bar aligned with road heading
+    gDummy.position.set(gx + sTan.x * 2.8, boxY, gz + sTan.z * 2.8);
+    gDummy.rotation.set(0, yaw, 0);
+    gDummy.scale.set(1, 1, 1);
     gDummy.updateMatrix();
     gridInst.setMatrixAt(i, gDummy.matrix);
-    // U-shaped left & right box return lines
-    gDummy.position.set(gx - 1.23, 0.028, gz + 2.18);
+    // U-shaped left & right box return lines rotated with heading
+    gDummy.position.set(gx + sTan.x * 2.18 + sLeft.x * 1.23, boxY, gz + sTan.z * 2.18 + sLeft.z * 1.23);
     gDummy.updateMatrix();
     gridSidesInst.setMatrixAt(i * 2, gDummy.matrix);
-    gDummy.position.set(gx + 1.23, 0.028, gz + 2.18);
+    gDummy.position.set(gx + sTan.x * 2.18 - sLeft.x * 1.23, boxY, gz + sTan.z * 2.18 - sLeft.z * 1.23);
     gDummy.updateMatrix();
     gridSidesInst.setMatrixAt(i * 2 + 1, gDummy.matrix);
   }
@@ -1023,6 +1038,10 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
     ? new THREE.MeshBasicMaterial({ map: fenceTex, alphaTest: 0.42, side: THREE.DoubleSide })
     : null;
 
+  const tunnelStartIdx = isMonaco ? Math.round(NUM_SAMPLES * (trackDef.isOsmReal ? 0.46 : 0.44)) : -1;
+  const tunnelEndIdx = isMonaco ? tunnelStartIdx + Math.round(NUM_SAMPLES * (trackDef.isOsmReal ? 0.09 : 0.10)) : -1;
+  const inTunnel = (idx) => isMonaco && idx >= tunnelStartIdx && idx <= tunnelEndIdx;
+
   function buildWall(sideSign, name) {
     const positions = [], normals = [], uvs = [], indices = [];
     const fPos = [], fUv = [], fIdx = [];
@@ -1030,7 +1049,8 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
     let uAccum = 0;
     const count = Math.floor(NUM_SAMPLES / step);
     for (let k = 0; k <= count; k++) {
-      const s = samples[(k * step) % NUM_SAMPLES];
+      const si = (k * step) % NUM_SAMPLES;
+      const s = samples[si];
       const base = new THREE.Vector3().copy(s.pos).addScaledVector(s.left, sideSign * barrierOffset);
       const n = new THREE.Vector3().copy(s.left).multiplyScalar(-sideSign);
       positions.push(base.x, base.y - 0.1, base.z, base.x, base.y + wallHeight, base.z);
@@ -1044,7 +1064,9 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
       if (k < count) {
         const a = k * 2;
         indices.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
-        if (fenceMat) fIdx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+        if (fenceMat && !inTunnel(si) && !inTunnel((si + step) % NUM_SAMPLES)) {
+          fIdx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2);
+        }
       }
     }
     const geo = new THREE.BufferGeometry();
@@ -1056,7 +1078,7 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
     const wm = new THREE.Mesh(geo, barrierMat);
     wm.name = name;
     group.add(wm);
-    if (fenceMat) {
+    if (fenceMat && fIdx.length > 0) {
       const fGeo = new THREE.BufferGeometry();
       fGeo.setAttribute('position', new THREE.Float32BufferAttribute(fPos, 3));
       fGeo.setAttribute('uv', new THREE.Float32BufferAttribute(fUv, 2));
@@ -1082,6 +1104,7 @@ export function buildTrack(scene, isLowGfx = false, trackDef = TRACKS[0], weathe
     const dummy = new THREE.Object3D();
     let pi = 0;
     for (let i = 0; i < NUM_SAMPLES; i += postStep) {
+      if (inTunnel(i)) continue;
       const s = samples[i];
       for (const sideSign of [1, -1]) {
         if (pi >= postCount) break;

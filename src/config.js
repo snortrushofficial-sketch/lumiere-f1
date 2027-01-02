@@ -201,81 +201,81 @@ export const DRIVERS = [
   {
     id: 'ai_1', name: 'L. Moreau', short: 'MOR', number: '1', isPlayer: false, tier: 'Pro',
     paint: 0xc81e1e, accent: 0xf8fafc, wing: 0x111827, secondary: 0xfacc15, gridSlot: 0,
-    ai: aiProfile(0.0, 0.95, 0.93, 0.98, 0.012, 0.12, 11.2),
+    ai: aiProfile(0.0, 0.96, 0.94, 0.98, 0.012, 0.08, 11.2),
   },
   {
     id: 'ai_2', name: 'A. Chen', short: 'CHE', number: '4', isPlayer: false, tier: 'Pro',
     paint: 0xea580c, accent: 0x0f172a, wing: 0x1e293b, secondary: 0x38bdf8, gridSlot: 1,
-    ai: aiProfile(0.25, 0.93, 0.91, 0.96, 0.018, 0.14, 11.0),
+    ai: aiProfile(0.25, 0.955, 0.935, 0.975, 0.014, 0.085, 11.1),
   },
   {
     id: 'ai_3', name: 'M. Lindqvist', short: 'LIN', number: '63', isPlayer: false, tier: 'Pro',
     paint: 0xd1d5db, accent: 0x06b6d4, wing: 0x0f172a, secondary: 0x111827, gridSlot: 2,
-    ai: aiProfile(-0.3, 0.91, 0.89, 0.94, 0.024, 0.16, 10.9),
+    ai: aiProfile(-0.3, 0.95, 0.93, 0.97, 0.016, 0.09, 11.0),
   },
   {
     id: 'ai_4', name: 'D. Silva', short: 'SIL', number: '11', isPlayer: false, tier: 'Midfield',
     paint: 0x1d4ed8, accent: 0xfacc15, wing: 0x0f172a, secondary: 0xef4444, gridSlot: 3,
-    ai: aiProfile(0.55, 0.89, 0.86, 0.92, 0.032, 0.19, 10.7),
+    ai: aiProfile(0.55, 0.945, 0.92, 0.965, 0.018, 0.095, 10.9),
   },
   {
     id: 'ai_5', name: 'M. Rossi', short: 'ROS', number: '14', isPlayer: false, tier: 'Midfield',
     paint: 0x065f46, accent: 0xa3e635, wing: 0x0f172a, secondary: 0xe2e8f0, gridSlot: 4,
-    ai: aiProfile(-0.65, 0.87, 0.84, 0.90, 0.038, 0.21, 10.6),
+    ai: aiProfile(-0.65, 0.94, 0.915, 0.96, 0.020, 0.10, 10.8),
   },
   {
     id: 'ai_6', name: 'E. Navarro', short: 'NAV', number: '10', isPlayer: false, tier: 'Midfield',
     paint: 0x0369a1, accent: 0xf8fafc, wing: 0x0f172a, secondary: 0xe62b2d, gridSlot: 5,
-    ai: aiProfile(0.75, 0.85, 0.82, 0.88, 0.045, 0.22, 10.5),
+    ai: aiProfile(0.75, 0.935, 0.91, 0.955, 0.022, 0.105, 10.7),
   },
   {
     id: 'ai_7', name: 'J. Becker', short: 'BEC', number: '23', isPlayer: false, tier: 'Club',
     paint: 0x1e3a5f, accent: 0x38bdf8, wing: 0x0f172a, secondary: 0xf8fafc, gridSlot: 6,
-    ai: aiProfile(-0.9, 0.83, 0.80, 0.86, 0.052, 0.25, 10.4),
+    ai: aiProfile(-0.9, 0.93, 0.905, 0.95, 0.025, 0.11, 10.6),
   },
   {
     id: 'ai_8', name: 'R. Takahashi', short: 'TAK', number: '22', isPlayer: false, tier: 'Club',
     paint: 0xf1f5f9, accent: 0xdc2626, wing: 0x1e293b, secondary: 0x0f172a, gridSlot: 7,
-    ai: aiProfile(1.05, 0.81, 0.78, 0.84, 0.058, 0.26, 10.3),
+    ai: aiProfile(1.05, 0.922, 0.898, 0.945, 0.028, 0.115, 10.6),
   },
   {
     id: 'ai_9', name: 'N. Petrov', short: 'PET', number: '27', isPlayer: false, tier: 'Club',
     paint: 0x047857, accent: 0x34d399, wing: 0x0f172a, secondary: 0xf8fafc, gridSlot: 8,
-    ai: aiProfile(-1.15, 0.79, 0.75, 0.82, 0.068, 0.28, 10.2),
+    ai: aiProfile(-1.15, 0.915, 0.89, 0.938, 0.030, 0.12, 10.5),
   },
   {
     id: 'ai_10', name: 'T. Okafor', short: 'OKA', number: '77', isPlayer: false, tier: 'Rookie',
     paint: 0x334155, accent: 0xf59e0b, wing: 0x0f172a, secondary: 0xf8fafc, gridSlot: 9,
-    ai: aiProfile(1.3, 0.76, 0.72, 0.79, 0.082, 0.30, 10.0),
+    ai: aiProfile(1.3, 0.905, 0.88, 0.928, 0.034, 0.125, 10.4),
   },
   {
     id: 'ai_11', name: 'K. Sato', short: 'SAT', number: '88', isPlayer: false, tier: 'Rookie',
     paint: 0x38bdf8, accent: 0xf97316, wing: 0x0f172a, secondary: 0xf8fafc, gridSlot: 10,
-    ai: aiProfile(-1.4, 0.73, 0.69, 0.76, 0.095, 0.33, 9.8),
+    ai: aiProfile(-1.4, 0.89, 0.87, 0.915, 0.040, 0.135, 10.3),
   },
   {
     id: 'ai_12', name: 'V. Kovacs', short: 'KOV', number: '16', isPlayer: false, tier: 'Midfield',
     // Alpine Cobalt / Neon Pink
     paint: 0x0284c7, accent: 0xec4899, wing: 0x0f172a, secondary: 0xf8fafc, gridSlot: 11,
-    ai: aiProfile(0.4, 0.86, 0.83, 0.89, 0.042, 0.21, 10.5),
+    ai: aiProfile(0.4, 0.938, 0.912, 0.958, 0.022, 0.105, 10.7),
   },
   {
     id: 'ai_13', name: 'F. Bellini', short: 'BEL', number: '55', isPlayer: false, tier: 'Club',
     // Stealth Obsidian / Gold
     paint: 0x18181b, accent: 0xeab308, wing: 0x27272a, secondary: 0xfef08a, gridSlot: 12,
-    ai: aiProfile(-0.5, 0.82, 0.79, 0.85, 0.055, 0.25, 10.3),
+    ai: aiProfile(-0.5, 0.925, 0.90, 0.946, 0.026, 0.112, 10.6),
   },
   {
     id: 'ai_14', name: 'S. Al-Mansoor', short: 'MAN', number: '31', isPlayer: false, tier: 'Rookie',
     // Desert Sand / Burgundy
     paint: 0xd6bfa0, accent: 0x881337, wing: 0x1c1917, secondary: 0xf8fafc, gridSlot: 13,
-    ai: aiProfile(0.85, 0.77, 0.74, 0.80, 0.075, 0.29, 10.1),
+    ai: aiProfile(0.85, 0.908, 0.884, 0.932, 0.032, 0.122, 10.4),
   },
   {
     id: 'ai_15', name: 'H. Lindholm', short: 'LND', number: '99', isPlayer: false, tier: 'Rookie',
     // Midnight Amethyst / Cyan (sits beside player!)
     paint: 0x4c1d95, accent: 0x22d3ee, wing: 0x0f172a, secondary: 0xf8fafc, gridSlot: 14,
-    ai: aiProfile(-0.95, 0.74, 0.70, 0.77, 0.088, 0.31, 9.9),
+    ai: aiProfile(-0.95, 0.896, 0.874, 0.922, 0.036, 0.130, 10.4),
   },
 ];
 

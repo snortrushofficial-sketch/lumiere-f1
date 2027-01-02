@@ -1852,16 +1852,16 @@ function updateCamera(dt) {
   const sinP = Math.sin(rPitch);
 
   if (cameraMode === 'cockpit') {
-    setCamFov(74 + Math.min(9, Math.max(0, p.speed * 0.095)));
-    const eyeY = p.y + 1.12 + shakeY;
+    setCamFov(78 + Math.min(9, Math.max(0, p.speed * 0.095)));
+    const eyeY = p.y + 1.19 + shakeY;
     camera.position.set(p.x + lx * shakeX, eyeY, p.z + lz * shakeX);
     const lookX = shakeX * 0.5 - p.steer * 0.65;
     camera.lookAt(
-      p.x + sinY * 14.0 + lx * lookX,
-      p.y + 0.66 + shakeY * 0.35 - sinP * 14.0,
-      p.z + cosY * 14.0 + lz * lookX
+      p.x + sinY * 15.0 + lx * lookX,
+      p.y + 0.65 + shakeY * 0.35 - sinP * 15.0,
+      p.z + cosY * 15.0 + lz * lookX
     );
-    camera.rotateZ((p.visualRoll + (p.suspRoll || 0)) * 0.30);
+    camera.rotateZ((p.visualRoll + (p.suspRoll || 0)) * 0.28);
     camInit = false;
     return;
   }
@@ -2029,10 +2029,11 @@ const autopilotCfg = {
 };
 function tick(now) {
   requestAnimationFrame(tick);
-  const rawDt = Math.min(0.05, Math.max(0.001, (now - lastFrameTime) / 1000));
+  const wallDt = Math.max(0.001, (now - lastFrameTime) / 1000);
   lastFrameTime = now;
+  const rawDt = Math.min(0.20, wallDt); // never slow-motion on low FPS, zero spiral of death!
 
-  fpsAccum += rawDt; fpsFrames++;
+  fpsAccum += Math.min(0.5, wallDt); fpsFrames++;
   if (fpsAccum >= 0.4) {
     displayFps = Math.round(fpsFrames / fpsAccum);
     if (mode === 'racing') { fpsSum += displayFps; fpsSamples++; }
@@ -2065,25 +2066,26 @@ function tick(now) {
     const wGrip = wDef.gripMult;
     const isSunset = wDef.id === 'sunset';
     const pInputNow = autoPilotTest ? null : readPlayerInput();
-    physicsAccum += rawDt;
-    while (physicsAccum >= FIXED_DT) {
-      physicsAccum -= FIXED_DT;
+    // Bounded adaptive fixed-timestep: runs exact 1.0x real-time speed down to 5 FPS with zero spiral of death!
+    const subCount = Math.min(4, Math.max(1, Math.ceil(rawDt / 0.025)));
+    const stepDt = rawDt / subCount;
+    for (let step = 0; step < subCount; step++) {
       if (raceActive) {
-        raceTime += FIXED_DT;
-        updateSlipstream(allStates, FIXED_DT);
+        raceTime += stepDt;
+        updateSlipstream(allStates, stepDt);
       }
       for (let i = 0; i < cars.length; i++) {
         const c = cars[i];
         const input = c.cfg.isPlayer
           ? (autoPilotTest
-              ? computeAIInput(c.state, autopilotCfg, allStates, track, FIXED_DT)
+              ? computeAIInput(c.state, autopilotCfg, allStates, track, stepDt)
               : pInputNow)
-          : computeAIInput(c.state, c.cfg.ai, allStates, track, FIXED_DT);
-        stepCarPhysics(c.state, input, FIXED_DT, track, raceTime, raceActive, c.cfg.isPlayer ? steerSensitivity : 1.0, wGrip, raceLaps);
+          : computeAIInput(c.state, c.cfg.ai, allStates, track, stepDt);
+        stepCarPhysics(c.state, input, stepDt, track, raceTime, raceActive, c.cfg.isPlayer ? steerSensitivity : 1.0, wGrip, raceLaps);
       }
       if (raceActive) {
         resolveCarCollisions(allStates);
-        updateGhostOpacity(playerEntry?.state, aiStates, FIXED_DT);
+        updateGhostOpacity(playerEntry?.state, aiStates, stepDt);
       }
     }
     if (playerEntry) {

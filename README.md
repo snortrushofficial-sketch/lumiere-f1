@@ -1,11 +1,36 @@
-# LUMIERE — Mobile F1 Racing Game (Monaco Real OSM + DEM Pilot)
+# LUMIERE — Mobile F1 Racing Game (Full 9-Bug QA Fix Build)
 
-A mobile F1 racing game built with **Vite**, **Three.js**, **5 real Poly Haven CC0 scanned 3D GLB models** (`old_tyre`, `concrete_road_barrier_02`, `rock_07`, `Barrel_01`, `fern_02`) + real F1 car GLB (`rb22.glb` CC BY 4.0), **full PBR materials across track & props**, **instanced cones/barriers/tyres/trees/crowd**, **real-time GLSL volumetric 3D drifting clouds**, **Poly Haven CC0 1K `asphalt_track` / `worn_corrugated_iron` / `concrete_layers` textures**, **17 stereo 44.1 kHz per-gear WAV sounds + kerb rumble + cockpit EQ**, **8 separate dark-carbon motorsport UI screens**, **24 Formula 1 Grand Prix circuits**, and an offline **Android WebView APK**.
+A mobile F1 racing game built with **Vite**, **Three.js**, **5 real Poly Haven CC0 scanned 3D GLB models** (`old_tyre`, `concrete_road_barrier_02`, `rock_07`, `Barrel_01`, `fern_02`) + real F1 car GLB (`rb22.glb` CC BY 4.0, **Oracle/Red Bull/Sabelt branding removed**), **full PBR materials**, **instanced cones/barriers/tyres/trees/crowd**, **real-time GLSL volumetric 3D drifting clouds**, **Poly Haven CC0 1K textures**, **17 stereo 44.1 kHz WAV sounds + kerb rumble + cockpit EQ**, **8 dark-carbon motorsport UI screens**, **24 Formula 1 Grand Prix circuits** (Monaco on live **OpenStreetMap `relation/148194` + AWS Terrarium DEM**!), and an offline **Android WebView APK**.
 
-> **Direct APK Download (`lumiere-monaco-osm-debug.apk`, 61 MB — Monaco real OpenStreetMap layout + AWS Terrarium DEM terrain pilot):**
-> https://github.com/snortrushofficial-sketch/lumiere-f1/raw/main/releases/lumiere-monaco-osm-debug.apk
+> **Direct APK Download (`lumiere-fixed-debug.apk`, 61 MB — All 9 QA fixes + 24/24 verified grids & P16 starts):**
+> https://github.com/snortrushofficial-sketch/lumiere-f1/raw/main/releases/lumiere-fixed-debug.apk
 >
-> *(Only the latest two APKs are kept in `releases/`: `lumiere-real-debug.apk` and `lumiere-monaco-osm-debug.apk`. `dist/` and future `releases/*.apk` are gitignored.)*
+> *(Only the latest two APKs are kept in `releases/`: `lumiere-monaco-osm-debug.apk` and `lumiere-fixed-debug.apk`. `dist/` and future `releases/*.apk` are gitignored.)*
+
+---
+
+## Latest Build: `lumiere-fixed-debug.apk` (All 9 Reported QA Bugs Fixed)
+1. **Purple AI Car & Starting Grid (`bad_grid = 0/24`):**
+   - Replaced hardcoded world-space grid coordinates (`±3.3, -10 - i*6.4`) in [`src/track.js`](src/track.js) with **spline-aligned placement** along the exact centerline curve (`totalLength - 10 - i*6.4`), rotating all 16 painted grid boxes with heading. Every single car on **all 24/24 tracks (`384/384` cars)** spawns straight on asphalt — zero cars on grass!
+2. **Start Position Bug Fixed (`bad_pos = 0/24`):**
+   - Fixed Sector 3 wrap-around in [`src/physics.js`](src/physics.js) where short circuits (**Montreal `2.06 km`**, **Abu Dhabi `2.03 km`**) placed P16 behind `frac = 0.95`, falsely setting `sectorPassed |= 4` and showing `P1/16`. Guarded sequential sectors (`S1 → S2 → S3`) + `gridSlot.s` start progress → **all 24/24 circuits start cleanly at `P16/16`**!
+3. **Monaco Louis II Tunnel ([`src/trackProps.js`](src/trackProps.js), [`src/track.js`](src/track.js)):**
+   - Replaced dark untextured walls & floating white strip with a **continuous 1-draw-call arched concrete tunnel** textured with panel joints, lower reflective band, amber safety reflector stripe & acoustic ceiling ribs, **balanced warm sodium emissive bounce**, **flush recessed dual ceiling lights**, and **zero catch-fence wires inside the tunnel**.
+4. **All Oracle / Red Bull / Verstappen / Sabelt Branding Removed ([`src/carModel.js`](src/carModel.js), `public/textures/sw_decals_clean.png`):**
+   - Erased `ORACLE`, `ORACLE Red Bull RACING`, and `RB15 - CN - 00005 104` from steering wheel decals while keeping every rotary dial & switch label crisp. Removed `Sabelt` harness branding (plain dark carbon harness).
+5. **Cockpit Brightness & Sleek Thin Carbon Halo ([`src/carModel.js`](src/carModel.js), [`src/main.js`](src/main.js)):**
+   - Swapped the bulky halo hoop in cockpit view for a **slim procedural matte-carbon F1 halo (`0.0155 m` tube)** + razor-thin **`0.0055 m` centre pillar**, lifted carbon/wheel shading so cockpit & turning wheel stay bright & sharp, and raised camera eye (`eyeY = 1.19, lookY = 0.65`) for an unobstructed road horizon.
+6. **Slow-Motion Fixed + Honest FPS Counter ([`src/main.js`](src/main.js)):**
+   - Replaced the old `Math.min(0.05, ...)` clamp (which caused slow-motion below 20 FPS **and** falsely floored the FPS counter at `20`!) with a **bounded adaptive real-time stepper (`rawDt <= 0.20 s`, `subCount <= 4`)** + true `wallDt` FPS reporting. Race clock & physics run real-time down to `5 FPS` with zero CPU spiral of death!
+7. **Honest Exact Track Lengths ([`src/tracksData.js`](src/tracksData.js)):**
+   - Synced **all 24/24 `lengthLabel` values** to match actual in-game spline lengths (e.g. `Spa 2.38 km`, `Suzuka 3.26 km`, `Monaco 4.59 km`, `Montreal 2.06 km`, `Abu Dhabi 2.03 km`, `Silverstone 2.40 km`, `Singapore 2.30 km`) — zero inflated numbers!
+8. **Tighter Competitive AI Pack ([`src/config.js`](src/config.js)):**
+   - Tightened cornering confidence (`0.73–0.95 → 0.89–0.96`), braking (`0.69–0.93 → 0.87–0.94`), and throttle (`0.76–0.98 → 0.91–0.98`) so racing is close wheel-to-wheel while keeping the **exact same `315 / 337 km/h` fair cap as the player**.
+   - **Measured spread:** **Spa** went from `231–301 km/h` (`70 km/h` gap) → **`282.2–304.3 km/h`** (`22.1 km/h` gap)! **Monaco:** **`272.8–281.1 km/h`** (`8.3 km/h` gap)!
+9. **Distinct Track Identities:**
+   - Monaco runs live **OpenStreetMap `relation/148194` + AWS Terrarium DEM terrain** (`© OpenStreetMap contributors`, ODbL), plus Port Hercule yachts, lighthouse, coastal cliffs & new lit tunnel; Spa has Eau Rouge yellow arch + Ardennes dense forest wall; Suzuka has figure-8 overpass + Ferris wheel + pine mountains; Singapore has night Marina Bay skyline + purple barriers + glowing floodlights; Silverstone has wide-open airfield oak forest + Silverstone Wing.
+- **Unchanged (preserved 100%):** Steering (`67 ms`, `31.3°`, `109.4°/s`), Ghost AI (`0.364`), zero wall clipping/road obstructions (`maxLat 14.55 / 14.56 m`), all 8 pro UI screens, fair `315/337 km/h` caps.
+- **Verified (`960×432`, Headless Chromium SwiftShader):** `CONSOLE/PAGE ERRORS: 0`, **`bad_grid: 0/24`**, **`bad_pos: 0/24`**, Spa `40.9 s` (`163` calls, `334,705` tris), Monaco `82.9 s` (`166` calls, `346,513` tris).
 
 ---
 

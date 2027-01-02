@@ -106,12 +106,11 @@ export function resetCarToGrid(state, gridSlot, track) {
   state.surface = 'asphalt';
   state.lap = 1;
   state.sectorPassed = 0;
-  state.progress = -((track.totalLength - info.sample.s) % track.totalLength) / track.totalLength;
-  if (info.sample.s < track.totalLength * 0.5) {
-    // Grid slots sit slightly behind z=0, i.e. near end of track spline
-    state.progress = (info.sample.s - track.totalLength) / track.totalLength;
-    if (info.sample.s < 50) state.progress = info.sample.s / track.totalLength;
-  }
+  const startS = typeof gridSlot.s === 'number' ? gridSlot.s : info.sample.s;
+  state.lastS = startS;
+  state.progress = (startS > track.totalLength * 0.5)
+    ? (startS - track.totalLength) / track.totalLength
+    : startS / track.totalLength;
   state.lapStartTime = 0;
   state.lastLapTime = null;
   state.bestLapTime = null;
@@ -508,8 +507,8 @@ export function stepCarPhysics(state, input, dt, track, raceTime, raceActive, st
   const curS = postInfo.sample.s;
   const frac = curS / track.totalLength;
   if (frac > 0.2 && frac < 0.45) state.sectorPassed |= 1;
-  if (frac > 0.48 && frac < 0.72) state.sectorPassed |= 2;
-  if (frac > 0.75 && frac < 0.95) state.sectorPassed |= 4;
+  if (frac > 0.48 && frac < 0.72 && (state.sectorPassed & 1) !== 0) state.sectorPassed |= 2;
+  if (frac > 0.75 && frac < 0.95 && (state.sectorPassed & 2) !== 0) state.sectorPassed |= 4;
 
   // Crossed start/finish line forward (from >85% of lap to <15%)
   if (raceActive && state.lastS > track.totalLength * 0.85 && curS < track.totalLength * 0.15) {
@@ -533,10 +532,10 @@ export function stepCarPhysics(state, input, dt, track, raceTime, raceActive, st
   }
   state.lastS = curS;
 
-  // Continuous progress for accurate P1-P4 race ranking
+  // Continuous progress for accurate P1-P16 race ranking
   let lapFrac = curS / track.totalLength;
-  if (state.lap === 1 && state.sectorPassed === 0 && lapFrac > 0.85) {
-    lapFrac -= 1.0; // grid slot sits slightly behind start line
+  if (state.lap === 1 && (state.sectorPassed & 3) === 0 && lapFrac > 0.72) {
+    lapFrac -= 1.0; // grid slot sits behind start line on all tracks
   }
   state.progress = (state.lap - 1) + lapFrac;
 
